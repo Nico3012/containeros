@@ -61,6 +61,16 @@ func ConfigureLoopback() error {
 	return setInterfaceAddr("lo", net.IPv4(127, 0, 0, 1), net.IPv4Mask(255, 0, 0, 0))
 }
 
+// EnableIPForwarding enables kernel IPv4 forwarding and bridge-nf-call-iptables
+// so Docker bridge NAT and -p port mapping work cleanly.
+func EnableIPForwarding() error {
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
+		return fmt.Errorf("enable ip_forward: %w", err)
+	}
+	_ = os.WriteFile("/proc/sys/net/bridge/bridge-nf-call-iptables", []byte("1\n"), 0o644)
+	return nil
+}
+
 // ConfigureStatic configures the first Ethernet LAN interface with a static IP/GW/DNS.
 func ConfigureStatic(cidr, gateway string, dnsServers []string) (Lease, error) {
 	ip, ipNet, err := net.ParseCIDR(cidr)

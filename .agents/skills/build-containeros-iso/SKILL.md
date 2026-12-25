@@ -33,8 +33,8 @@ statically linked against from-source `musl-libc` and `libseccomp`).
 | :--- | :--- | :--- | :--- |
 | Bootloader | **GRUB 2.12** (BIOS + UEFI hybrid ISO via Debian Trixie) | `grub-mkrescue` (`xorriso` + `mtools`) | `build/grub.cfg` |
 | Kernel | Latest **stable** Linux kernel (monolithic, `CONFIG_MODULES=n`, supports `v6.x`/`v7.x`+) | C (compiled from source) | `cdn.kernel.org` + `build/kernel.config.fragment` |
-| C Library & Seccomp | Latest stable `musl-libc` + static `libseccomp` | C (compiled from source) | `musl.libc.org` / Debian upstream mirror + `github.com/seccomp/libseccomp` |
-| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12 hostname, SNTP, supervisor, `DOCKER_RAMDISK=true`, Compose deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
+| C Library, Netfilter & `docker-init` | Latest stable `musl-libc`, static `libseccomp`, static `iptables` (`xtables-legacy-multi`), static `tini` (`docker-init`) | C (compiled from upstream source, 100% static against `musl`) | `musl.libc.org` / Debian mirror, `seccomp/libseccomp`, `netfilter.org`, `krallin/tini` |
+| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12, IPv4 forwarding, SNTP, supervisor, `DOCKER_RAMDISK=true`, Compose deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
 | OCI Runtime | Latest stable `runc` | Go + CGO statically linked against `musl-libc` & `libseccomp` | `github.com/opencontainers/runc` |
 | Container Runtime | Latest stable `containerd`, `containerd-shim-runc-v2` | Pure Go (`CGO_ENABLED=0`) | `github.com/containerd/containerd` |
 | Docker Engine | Latest stable `dockerd`, `docker-proxy` | Pure Go (`CGO_ENABLED=0`) | `github.com/moby/moby` |
@@ -66,7 +66,7 @@ versions from memory or blindly mix incompatible major releases.
 Specifically, research and verify all of the following online:
 1. **Latest Stable & Security-Patched Releases (No Alpha/Beta/RC):**
    - **Linux Kernel** (`kernel.org`): Check the latest stable / active LTS release series, any critical CVEs, and whether kernel config options in `build/kernel.config.fragment` (e.g., `CONFIG_FB_SIMPLE`, `CONFIG_EFI_EARLYCON`, `CONFIG_R8169`, `CONFIG_REALTEK_PHY`, `CONFIG_OVERLAY_FS`, cgroups v2) changed or were renamed.
-   - **C Library & Security Libraries** (`musl-libc`, `libseccomp`): Check latest stable releases and security advisories.
+   - **C Library & Security/Networking Utilities** (`musl-libc`, `libseccomp`, `iptables`, `krallin/tini`): Check latest stable releases and security advisories (`musl.libc.org`, `seccomp/libseccomp`, `netfilter.org/projects/iptables/files/`, `github.com/krallin/tini`).
    - **Container Stack** (`runc`, `containerd`, `moby/moby`, `docker/cli`, `docker/compose`): Check the latest stable release of each project and confirm **cross-component compatibility** (e.g., Moby ↔ Docker CLI exact matching version, containerd ↔ Moby/runc API compatibility, Compose CLI plugin ↔ Docker Engine API version, minimum required Go version).
    - **Go Toolchain** (`go.dev/dl`): Check the latest stable Go release required to compile all Go components (`runc`, `containerd`, `moby`, `docker/cli`, `docker/compose`, `cmd/init`).
    - **Build Base Image & Bootloader** (e.g., Debian current stable, **GRUB 2.12+** / UEFI boot standards): Check whether `base-builder` in `build/Dockerfile` is still on the current stable Debian release with a current security-patched GRUB2 and up-to-date Mozilla CA root certificates.
@@ -122,8 +122,8 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 #### What the Multi-Stage Build Compiles (in Order)
 1. **`base-builder` (`debian:trixie-slim`)**: Installs modern build toolchain (GCC 14, OpenSSL 3, **GRUB 2.12**, `xorriso`, `mtools`, `cpio`, current Mozilla CA certs) and the resolved stable Go toolchain.
 2. **`musl-builder`**: Compiles `musl-libc` from source (`musl-gcc`, with Debian upstream mirror fallback), copies Linux UAPI headers, and compiles `libseccomp` statically against `musl-libc`.
-3. **`kernel-builder`**: Downloads the resolved stable Linux kernel from `cdn.kernel.org/pub/linux/kernel/v<MAJOR>.x/`, merges `build/kernel.config.fragment` onto `x86_64_defconfig`, verifies critical symbols (`CONFIG_FB_SIMPLE=y`, `CONFIG_EFI_EARLYCON=y`, `CONFIG_R8169=y`, `CONFIG_REALTEK_PHY=y`), and compiles a monolithic `bzImage` (`vmlinuz`).
-4. **`runc-builder`**: Compiles `runc` statically linked against `musl-libc` and static `libseccomp`.
+3. **`kernel-builder`**: Downloads the resolved stable Linux kernel from `cdn.kernel.org/pub/linux/kernel/v<MAJOR>.x/`, merges `build/kernel.config.fragment` onto `x86_64_defconfig`, verifies critical symbols (`CONFIG_FB_SIMPLE=y`, `CONFIG_EFI_EARLYCON=y`, `CONFIG_R8169=y`, `CONFIG_REALTEK_PHY=y`, `CONFIG_IP_NF_TARGET_MASQUERADE=y`, `CONFIG_NETFILTER_XT_MATCH_COMMENT=y`), and compiles a monolithic `bzImage` (`vmlinuz`).
+4. **`runc-builder`**, **`iptables-builder`** & **`tini-builder`**: Compiles `runc` (with `libseccomp`), `iptables` (`xtables-legacy-multi`), and official `krallin/tini` (`/usr/bin/docker-init`) statically linked against `musl-libc` (enables full Docker bridge NAT, `-p` port mapping, and `--init` / `init: true`).
 5. **`containerd-builder`**: Compiles static `containerd` and `containerd-shim-runc-v2` (`CGO_ENABLED=0`).
 6. **`moby-builder`**: Compiles static `dockerd` and `docker-proxy` (`CGO_ENABLED=0`).
 7. **`docker-cli-builder`**: Compiles static `docker` CLI (`CGO_ENABLED=0`).

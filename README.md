@@ -3,10 +3,10 @@
 A minimal, immutable, Talos-inspired Live Container Operating System built completely from source using the latest stable upstream releases.
 
 ## Features
-- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs` for Docker/containerd), pure-Go RFC 2131 DHCPv4 networking (with Option 12 hostname `containeros`), SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true` support, and automatic Docker Compose workload deployment.
+- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs` for Docker/containerd), pure-Go RFC 2131 DHCPv4 networking (with Option 12 hostname `containeros`), IPv4 forwarding, SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true` support, and automatic Docker Compose workload deployment.
 - **No Shell, No Coreutils, No Installer**: Boots directly from a hybrid BIOS + UEFI (**GRUB 2.12**) Live ISO into RAM.
 - **100% Built From Source (Always Latest Stable)**:
-  - Latest stable `musl-libc` + static `libseccomp`
+  - Latest stable `musl-libc` + static `libseccomp` + static `iptables` (`xtables-legacy-multi` for full Docker bridge NAT & `-p` port mapping) + official `krallin/tini` (`/usr/bin/docker-init` for `docker --init` / Compose `init: true`)
   - Latest stable monolithic Linux kernel (`CONFIG_MODULES=n`, built-in OverlayFS, cgroups v2, namespaces, seccomp, UEFI `simplefb` + `efifb` earlycon, and server/VM Ethernet NIC drivers + upstream `rtl_nic` firmware)
   - Latest stable `runc` (statically linked against `musl-libc` + `libseccomp`)
   - Latest stable `containerd` & `containerd-shim-runc-v2`

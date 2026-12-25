@@ -61,9 +61,20 @@ try {
     $muslVersion = "1.2.5"
 }
 
+# 3b. iptables (latest stable from netfilter.org)
+$iptablesVersion = $null
+try {
+    $iptHtml = (Invoke-WebRequest -Uri "https://www.netfilter.org/projects/iptables/files/" -Headers $Headers -UseBasicParsing).Content
+    $iptMatches = [regex]::Matches($iptHtml, 'iptables-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.xz')
+    $iptablesVersion = ($iptMatches | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending | Select-Object -First 1).ToString()
+} catch {
+    $iptablesVersion = "1.8.13"
+}
+
 # 4. GitHub latest stable releases / tags (strictly excluding alpha/beta/rc)
 $libseccompTag = Get-GitHubLatestStableTag "seccomp/libseccomp"
 $libseccompVersion = $libseccompTag -replace '^v', ''
+$tiniVersion = Get-GitHubLatestStableTag "krallin/tini"
 $runcVersion = Get-GitHubLatestStableTag "opencontainers/runc"
 $containerdVersion = Get-GitHubLatestStableTag "containerd/containerd"
 $mobyVersion = Get-GitHubLatestStableTag "moby/moby" '^(?:docker-)?v([0-9]+\.[0-9]+\.[0-9]+)$'
@@ -76,6 +87,8 @@ $content = @"
 # Re-run ./build/update-versions.ps1 (Windows) or ./build/update-versions.sh (Linux/macOS) to refresh.
 MUSL_VERSION=$muslVersion
 LIBSECCOMP_VERSION=$libseccompVersion
+IPTABLES_VERSION=$iptablesVersion
+TINI_VERSION=$tiniVersion
 LINUX_VERSION=$linuxStable
 RUNC_VERSION=$runcVersion
 CONTAINERD_VERSION=$containerdVersion

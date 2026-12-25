@@ -12,6 +12,10 @@ func ConfigureLoopback() error {
 	return errors.New("ConfigureLoopback is only supported on Linux")
 }
 
+func EnableIPForwarding() error {
+	return errors.New("EnableIPForwarding is only supported on Linux")
+}
+
 func ConfigureStatic(cidr, gateway string, dnsServers []string) (Lease, error) {
 	return Lease{}, errors.New("ConfigureStatic is only supported on Linux")
 }

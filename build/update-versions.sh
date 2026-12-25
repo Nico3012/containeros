@@ -39,7 +39,13 @@ MUSL_VERSION="$(curl -fsSL "https://deb.debian.org/debian/pool/main/m/musl/" \
     | sed -E 's/musl_([0-9]+\.[0-9]+\.[0-9]+)\.orig\.tar\.gz/\1/' \
     | sort -V | tail -n 1)"
 
+IPTABLES_VERSION="$(curl -fsSL "https://www.netfilter.org/projects/iptables/files/" \
+    | grep -oE 'iptables-[0-9]+\.[0-9]+\.[0-9]+\.tar\.xz' \
+    | sed -E 's/iptables-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.xz/\1/' \
+    | sort -V | tail -n 1)"
+
 LIBSECCOMP_VERSION="$(gh_latest seccomp/libseccomp | sed 's/^v//')"
+TINI_VERSION="$(gh_latest krallin/tini)"
 RUNC_VERSION="$(gh_latest opencontainers/runc)"
 CONTAINERD_VERSION="$(gh_latest containerd/containerd)"
 MOBY_VERSION="$(gh_latest moby/moby)"
@@ -52,6 +58,8 @@ cat > "$VERSIONS_FILE" <<EOF
 # Re-run ./build/update-versions.ps1 (Windows) or ./build/update-versions.sh (Linux/macOS) to refresh.
 MUSL_VERSION=$MUSL_VERSION
 LIBSECCOMP_VERSION=$LIBSECCOMP_VERSION
+IPTABLES_VERSION=$IPTABLES_VERSION
+TINI_VERSION=$TINI_VERSION
 LINUX_VERSION=$LINUX_VERSION
 RUNC_VERSION=$RUNC_VERSION
 CONTAINERD_VERSION=$CONTAINERD_VERSION

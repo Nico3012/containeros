@@ -7,7 +7,9 @@
 # ==============================================================================
 
 ARG MUSL_VERSION=1.2.6
-ARG LIBSECCOMP_VERSION=2.6.0
+ARG LIBSECCOMP_VERSION=2.6.2
+ARG IPTABLES_VERSION=1.8.13
+ARG TINI_VERSION=v0.19.0
 ARG LINUX_VERSION=7.3.11
 ARG RUNC_VERSION=v1.6.1
 ARG CONTAINERD_VERSION=v2.4.4
@@ -30,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bison \
     build-essential \
     ca-certificates \
+    cmake \
     cpio \
     curl \
     file \
@@ -109,6 +112,8 @@ RUN MAJOR="${LINUX_VERSION%%.*}" \
     && grep -q '^CONFIG_EFI_EARLYCON=y' .config \
     && grep -q '^CONFIG_R8169=y' .config \
     && grep -q '^CONFIG_REALTEK_PHY=y' .config \
+    && grep -q '^CONFIG_IP_NF_TARGET_MASQUERADE=y' .config \
+    && grep -q '^CONFIG_NETFILTER_XT_MATCH_COMMENT=y' .config \
     && make -j"$(nproc)" bzImage \
     && mkdir -p /out \
     && cp arch/x86/boot/bzImage /out/vmlinuz
@@ -132,6 +137,52 @@ RUN git clone --depth 1 --branch "${RUNC_VERSION}" https://github.com/opencontai
          -ldflags "-s -w -extldflags '-static'" \
          -o /out/runc . \
     && file /out/runc
+
+# ------------------------------------------------------------------------------
+# Stage 3b: Compile iptables (xtables-legacy-multi) statically against musl-libc
+# Enables full Docker bridge NAT, MASQUERADE, and -p port mapping
+# ------------------------------------------------------------------------------
+FROM musl-builder AS iptables-builder
+
+ARG IPTABLES_VERSION
+
+WORKDIR /src
+RUN curl -fsSL "https://www.netfilter.org/projects/iptables/files/iptables-${IPTABLES_VERSION}.tar.xz" -o iptables.tar.xz \
+    && tar -xJf iptables.tar.xz \
+    && cd "iptables-${IPTABLES_VERSION}" \
+    && CC=musl-gcc ./configure \
+         --prefix=/usr \
+         --enable-static \
+         --disable-shared \
+         --disable-nftables \
+         --disable-connlabel \
+         --disable-bpf-compiler \
+         --disable-nfsynproxy \
+         CFLAGS="-Os -static" \
+         LDFLAGS="-static" \
+    && make -j"$(nproc)" \
+    && mkdir -p /out \
+    && cp iptables/xtables-legacy-multi /out/xtables-legacy-multi \
+    && strip /out/xtables-legacy-multi \
+    && file /out/xtables-legacy-multi
+
+# ------------------------------------------------------------------------------
+# Stage 3c: Compile official krallin/tini (docker-init) statically against musl
+# Enables standard Docker --init / Compose init: true without custom C/Go code
+# ------------------------------------------------------------------------------
+FROM musl-builder AS tini-builder
+
+ARG TINI_VERSION
+
+WORKDIR /src
+RUN git clone --depth 1 --branch "${TINI_VERSION}" https://github.com/krallin/tini.git \
+    && cd tini \
+    && CC=musl-gcc cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 . \
+    && make -j"$(nproc)" tini-static \
+    && mkdir -p /out \
+    && cp tini-static /out/docker-init \
+    && strip /out/docker-init \
+    && file /out/docker-init
 
 # ------------------------------------------------------------------------------
 # Stage 4: Compile containerd & containerd-shim-runc-v2 from source (pure Go)
@@ -256,6 +307,7 @@ WORKDIR /build
 
 # Create minimal rootfs directory layout (strictly no /bin/sh, no coreutils)
 RUN mkdir -p /rootfs/usr/bin \
+    /rootfs/usr/sbin \
     /rootfs/usr/libexec/docker/cli-plugins \
     /rootfs/etc/ssl/certs \
     /rootfs/etc/containeros \
@@ -271,7 +323,9 @@ RUN mkdir -p /rootfs/usr/bin \
 
 # Copy all from-source compiled static binaries into rootfs
 COPY --from=init-builder       /out/init                     /rootfs/init
+COPY --from=tini-builder       /out/docker-init              /rootfs/usr/bin/docker-init
 COPY --from=runc-builder       /out/runc                     /rootfs/usr/bin/runc
+COPY --from=iptables-builder   /out/xtables-legacy-multi     /rootfs/usr/sbin/xtables-legacy-multi
 COPY --from=containerd-builder /out/containerd               /rootfs/usr/bin/containerd
 COPY --from=containerd-builder /out/containerd-shim-runc-v2  /rootfs/usr/bin/containerd-shim-runc-v2
 COPY --from=moby-builder       /out/dockerd                  /rootfs/usr/bin/dockerd
@@ -280,9 +334,12 @@ COPY --from=docker-cli-builder /out/docker                   /rootfs/usr/bin/doc
 COPY --from=compose-builder    /out/docker-compose           /rootfs/usr/libexec/docker/cli-plugins/docker-compose
 COPY --from=firmware-builder   /out/rtl_nic/                 /rootfs/lib/firmware/rtl_nic/
 
-# Copy Mozilla CA root certificates for HTTPS pulls from ghcr.io
+# Copy Mozilla CA root certificates for HTTPS pulls from ghcr.io and wire iptables symlinks
 RUN cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt \
-    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/libexec/docker/cli-plugins/docker-compose
+    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/sbin/xtables-legacy-multi /rootfs/usr/libexec/docker/cli-plugins/docker-compose \
+    && for cmd in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do \
+         ln -sf xtables-legacy-multi "/rootfs/usr/sbin/${cmd}"; \
+       done
 
 # Sanity check: verify there is NO shell in /rootfs
 RUN if [ -e /rootfs/bin/sh ] || [ -e /rootfs/bin/bash ] || [ -e /rootfs/usr/bin/sh ]; then \

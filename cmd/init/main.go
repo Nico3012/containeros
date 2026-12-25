@@ -74,7 +74,11 @@ func main() {
 		log.Printf("[time] clock synchronized via SNTP: %s", synced.Format(time.RFC3339))
 	}
 
-	// 5. Start containerd and dockerd under PID 1 supervision
+	// 5. Enable IPv4 forwarding for Docker bridge NAT & port mapping, then start containerd & dockerd
+	if err := network.EnableIPForwarding(); err != nil {
+		log.Printf("[net] warning: failed to enable IP forwarding: %v", err)
+	}
+
 	baseEnv := []string{
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 		"HOME=/root",
@@ -102,7 +106,7 @@ func main() {
 			"--data-root=/var/lib/docker",
 			"--exec-root=/run/docker",
 			"--storage-driver=overlay2",
-			"--iptables=false",
+			"--init-path=/usr/bin/docker-init",
 			"--ip6tables=false",
 			"--log-level=warn",
 		},
