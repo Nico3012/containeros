@@ -5,3 +5,21 @@ services:
     ports:
       - "80:80"
     restart: unless-stopped
+
+  ssh:
+    image: lscr.io/linuxserver/openssh-server:latest
+    container_name: containeros-ssh
+    tty: true
+    stdin_open: true
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Berlin
+      - USER_NAME=admin
+      - USER_PASSWORD=containeros
+      - PASSWORD_ACCESS=true
+      - SUDO_ACCESS=true
+    ports:
+      - "22:2222"
+      - "8080:8080"
+    restart: unless-stopped
