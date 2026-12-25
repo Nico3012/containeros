@@ -1,0 +1,16 @@
+# Build outputs
+out/
+*.iso
+*.cpio
+*.cpio.gz
+bzImage
+vmlinuz
+
+# Go binaries
+/init
+containeros-init
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
