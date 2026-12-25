@@ -12,12 +12,17 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
   - Latest stable `containerd` & `containerd-shim-runc-v2`
   - Latest stable `dockerd` & `docker-proxy` (Moby)
   - Latest stable `docker` CLI & `docker compose` CLI plugin
-- **Zero-Touch Startup**: Automatically acquires a LAN IP via DHCP, pulls `ghcr.io/nico3012/container-registry-example:latest` via Docker Compose with `network_mode: host`, and prints the server IP on the monitor.
+- **Zero-Touch Startup**: Automatically acquires a LAN IP via DHCP, pulls `ghcr.io/nico3012/container-registry-example:latest` via Docker Compose (bridge networking with port `80:80`), and prints the server IP on the monitor.
+
+## AI Skills
+- **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.
+- **`build-containeros-iso`** ([.agents/skills/build-containeros-iso/SKILL.md](.agents/skills/build-containeros-iso/SKILL.md)): Compiles everything from source and builds + verifies `out/containeros.iso`.
 
 ## Build the Live ISO
 
-### Option 1: Using the AI Build Skill (Recommended)
-Ask your AI agent to run the workspace skill **`build-containeros-iso`** ([.agents/skills/build-containeros-iso/SKILL.md](.agents/skills/build-containeros-iso/SKILL.md)). It automatically resolves the latest stable upstream versions first, runs tests, builds `out/containeros.iso` from source, and verifies it.
+### Option 1: Using the AI Skills (Recommended)
+1. *(Optional)* Ask your AI agent to run **`update-containeros-stack`** to research and update all components to the latest stable versions.
+2. Ask your AI agent to run **`build-containeros-iso`** to compile and verify `out/containeros.iso`.
 
 ### Option 2: Manual Build
 Requires Docker with BuildKit enabled.

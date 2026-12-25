@@ -2,5 +2,6 @@ services:
   demo:
     image: ghcr.io/nico3012/container-registry-example:latest
     container_name: containeros-demo
-    network_mode: host
+    ports:
+      - "80:80"
     restart: unless-stopped
