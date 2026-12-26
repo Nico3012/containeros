@@ -78,10 +78,12 @@ RUN (curl -fsSL -4 --connect-timeout 5 "https://musl.libc.org/releases/musl-${MU
     && make install \
     && ln -sf /usr/local/musl/bin/musl-gcc /usr/local/bin/musl-gcc
 
-# Provide Linux kernel UAPI headers to musl-gcc for building libseccomp & runc
-RUN cp -r /usr/include/linux /usr/local/musl/include/ \
-    && cp -r /usr/include/asm-generic /usr/local/musl/include/ \
-    && cp -r /usr/include/x86_64-linux-gnu/asm /usr/local/musl/include/
+# Provide Linux kernel UAPI headers to musl-gcc for building libseccomp, iptables & runc
+RUN cp -rL /usr/include/linux /usr/local/musl/include/ \
+    && cp -rL /usr/include/asm-generic /usr/local/musl/include/ \
+    && (cp -rL /usr/include/x86_64-linux-gnu/asm /usr/local/musl/include/asm \
+        || cp -rL /usr/include/asm /usr/local/musl/include/asm) \
+    && test -f /usr/local/musl/include/asm/types.h
 
 # Build libseccomp statically against musl-libc
 RUN curl -fsSL "https://github.com/seccomp/libseccomp/releases/download/v${LIBSECCOMP_VERSION}/libseccomp-${LIBSECCOMP_VERSION}.tar.gz" -o libseccomp.tar.gz \
@@ -99,12 +101,14 @@ FROM base-builder AS kernel-builder
 ARG LINUX_VERSION
 
 WORKDIR /src
-COPY build/kernel.config.fragment /src/kernel.config.fragment
-
 RUN MAJOR="${LINUX_VERSION%%.*}" \
     && curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v${MAJOR}.x/linux-${LINUX_VERSION}.tar.xz" -o linux.tar.xz \
     && tar -xJf linux.tar.xz \
-    && cd "linux-${LINUX_VERSION}" \
+    && rm -f linux.tar.xz
+
+COPY build/kernel.config.fragment /src/kernel.config.fragment
+
+RUN cd "linux-${LINUX_VERSION}" \
     && make x86_64_defconfig \
     && ./scripts/kconfig/merge_config.sh -m .config /src/kernel.config.fragment \
     && make olddefconfig \
@@ -112,8 +116,10 @@ RUN MAJOR="${LINUX_VERSION%%.*}" \
     && grep -q '^CONFIG_EFI_EARLYCON=y' .config \
     && grep -q '^CONFIG_R8169=y' .config \
     && grep -q '^CONFIG_REALTEK_PHY=y' .config \
-    && grep -q '^CONFIG_IP_NF_TARGET_MASQUERADE=y' .config \
+    && grep -q '^CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y' .config \
     && grep -q '^CONFIG_NETFILTER_XT_MATCH_COMMENT=y' .config \
+    && grep -q '^CONFIG_IP_NF_NAT=y' .config \
+    && grep -q '^CONFIG_IP_NF_FILTER=y' .config \
     && make -j"$(nproc)" bzImage \
     && mkdir -p /out \
     && cp arch/x86/boot/bzImage /out/vmlinuz
@@ -158,13 +164,13 @@ RUN curl -fsSL "https://www.netfilter.org/projects/iptables/files/iptables-${IPT
          --disable-connlabel \
          --disable-bpf-compiler \
          --disable-nfsynproxy \
-         CFLAGS="-Os -static" \
-         LDFLAGS="-static" \
-    && make -j"$(nproc)" \
+         CFLAGS="-Os" \
+    && make -j"$(nproc)" LDFLAGS="-all-static" \
     && mkdir -p /out \
     && cp iptables/xtables-legacy-multi /out/xtables-legacy-multi \
     && strip /out/xtables-legacy-multi \
-    && file /out/xtables-legacy-multi
+    && file /out/xtables-legacy-multi \
+    && file /out/xtables-legacy-multi | grep -q "statically linked"
 
 # ------------------------------------------------------------------------------
 # Stage 3c: Compile official krallin/tini (docker-init) statically against musl
@@ -177,7 +183,7 @@ ARG TINI_VERSION
 WORKDIR /src
 RUN git clone --depth 1 --branch "${TINI_VERSION}" https://github.com/krallin/tini.git \
     && cd tini \
-    && CC=musl-gcc cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 . \
+    && CC=musl-gcc cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_C_FLAGS="-include libgen.h" . \
     && make -j"$(nproc)" tini-static \
     && mkdir -p /out \
     && cp tini-static /out/docker-init \
