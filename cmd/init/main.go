@@ -11,6 +11,7 @@ import (
 	"github.com/nico3012/containeros/internal/boot"
 	"github.com/nico3012/containeros/internal/mount"
 	"github.com/nico3012/containeros/internal/network"
+	"github.com/nico3012/containeros/internal/power"
 	"github.com/nico3012/containeros/internal/sntp"
 	"github.com/nico3012/containeros/internal/supervisor"
 	"github.com/nico3012/containeros/internal/workload"
@@ -67,6 +68,18 @@ func main() {
 	}
 	log.Printf("[net] READY on %s -> IP=%s GW=%s DNS=%v", lease.Interface, lease.IP, lease.Gateway, lease.DNS)
 
+	// Start independent Power Control web UI (:8888) immediately after networking is ready
+	// so Reboot / Power Off works even if Docker fails to start.
+	powerCh := make(chan power.Action, 1)
+	powerSrv := power.NewServer(cfg.Hostname, lease.IP.String(), func(act power.Action) {
+		select {
+		case powerCh <- act:
+		default:
+		}
+		cancel()
+	})
+	powerSrv.Start(ctx, fmt.Sprintf(":%d", power.DefaultPort))
+
 	// 4. Best-effort SNTP time sync (important for TLS certificates on ghcr.io)
 	if synced, err := sntp.Sync([]string{"time.cloudflare.com:123", "pool.ntp.org:123"}, 4*time.Second); err != nil {
 		log.Printf("[time] warning: SNTP sync skipped (%v); using hardware RTC (%s)", err, time.Now().UTC().Format(time.RFC3339))
@@ -87,7 +100,9 @@ func main() {
 		"DOCKER_RAMDISK=true",
 	}
 
-	supervisor.Supervise(ctx, supervisor.Service{
+	containerdCtx, cancelContainerd := context.WithCancel(context.Background())
+	defer cancelContainerd()
+	containerdDone := supervisor.Supervise(containerdCtx, supervisor.Service{
 		Name: "containerd",
 		Bin:  "/usr/bin/containerd",
 		Args: []string{"--root", "/var/lib/containerd", "--state", "/run/containerd"},
@@ -98,7 +113,9 @@ func main() {
 	}
 	log.Printf("[runtime] containerd is ready")
 
-	supervisor.Supervise(ctx, supervisor.Service{
+	dockerCtx, cancelDocker := context.WithCancel(context.Background())
+	defer cancelDocker()
+	dockerDone := supervisor.Supervise(dockerCtx, supervisor.Service{
 		Name: "dockerd",
 		Bin:  "/usr/bin/dockerd",
 		Args: []string{
@@ -126,13 +143,39 @@ func main() {
 	fmt.Println("  ContainerOS is READY!")
 	fmt.Printf("  Server IP    : %s\n", lease.IP.String())
 	fmt.Printf("  Web Terminal : http://%s:%d/\n", lease.IP.String(), workload.TerminalPort)
+	fmt.Printf("  Power Panel  : http://%s:%d/\n", lease.IP.String(), power.DefaultPort)
 	fmt.Println("======================================================")
 
-	// 7. Block forever as PID 1 until shutdown signal
+	// 7. Block forever as PID 1 until shutdown or power UI request
 	<-ctx.Done()
-	log.Println("shutting down ContainerOS...")
-	time.Sleep(2 * time.Second)
+	log.Println("shutting down ContainerOS gracefully...")
+
+	// Stop dockerd first (SIGTERM -> gracefully stops all running containers)
+	cancelDocker()
+	select {
+	case <-dockerDone:
+	case <-time.After(16 * time.Second):
+		log.Println("[shutdown] timed out waiting for dockerd")
+	}
+
+	// Then stop containerd cleanly
+	cancelContainerd()
+	select {
+	case <-containerdDone:
+	case <-time.After(5 * time.Second):
+		log.Println("[shutdown] timed out waiting for containerd")
+	}
+
 	mount.Sync()
+
+	select {
+	case act := <-powerCh:
+		log.Printf("[power] executing %s...", act)
+		if err := power.Execute(act); err != nil {
+			log.Printf("[power] %s failed: %v", act, err)
+		}
+	default:
+	}
 }
 
 // fatalStayAlive logs an error and sleeps forever so PID 1 never triggers a kernel panic

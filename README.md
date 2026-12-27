@@ -11,7 +11,7 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
   - Latest stable `runc` (statically linked against `musl-libc` + `libseccomp`)
   - Latest stable `containerd` & `containerd-shim-runc-v2`
   - Latest stable `dockerd` & `docker-proxy` (Moby)
-- **Zero-Touch Web Terminal**: Automatically acquires a LAN IP via DHCP, builds `internal/workload/Dockerfile` (`FROM docker:cli` + `ttyd`, `bash`, `nano`, `micro`) directly on boot, starts it on port `7681` with `/var/run/docker.sock` and `/srv/stacks:/srv/stacks`, and prints `http://<Server-IP>:7681/` on the monitor. Inside the browser terminal you have full `docker` + `docker compose` access.
+- **Zero-Touch Web Terminal & Power Panel**: Automatically acquires a LAN IP via DHCP, starts a Docker-independent **Power Control Web UI** on port `8888` (`Reboot` / `Power Off`), builds `internal/workload/Dockerfile` (`FROM docker:cli` + `ttyd`, `bash`, `nano`, `micro`) directly on boot, starts it on port `7681` with `/var/run/docker.sock` and `/srv/stacks:/srv/stacks`, and prints both URLs on the monitor.
 
 ## AI Skills
 - **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.

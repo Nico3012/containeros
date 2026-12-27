@@ -47,9 +47,13 @@ type Service struct {
 	Env  []string
 }
 
-// Supervise runs a service in the background and restarts it if it exits unexpectedly.
-func Supervise(ctx context.Context, svc Service) {
+// Supervise runs a service in the background, restarting it if it exits unexpectedly.
+// When ctx is canceled, it sends SIGTERM (with a 15s WaitDelay) for graceful shutdown
+// and closes the returned channel once the process has exited.
+func Supervise(ctx context.Context, svc Service) <-chan struct{} {
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		for {
 			if ctx.Err() != nil {
 				return
@@ -61,9 +65,18 @@ func Supervise(ctx context.Context, svc Service) {
 			if len(svc.Env) > 0 {
 				cmd.Env = svc.Env
 			}
+			cmd.Cancel = func() error {
+				if cmd.Process == nil {
+					return nil
+				}
+				log.Printf("[supervisor] sending SIGTERM to %s (pid %d)", svc.Name, cmd.Process.Pid)
+				return cmd.Process.Signal(syscall.SIGTERM)
+			}
+			cmd.WaitDelay = 15 * time.Second
+
 			err := cmd.Run()
 			if ctx.Err() != nil {
-				log.Printf("[supervisor] %s stopped", svc.Name)
+				log.Printf("[supervisor] %s stopped cleanly", svc.Name)
 				return
 			}
 			log.Printf("[supervisor] %s exited (%v); restarting in 2s...", svc.Name, err)
@@ -74,6 +87,7 @@ func Supervise(ctx context.Context, svc Service) {
 			}
 		}
 	}()
+	return done
 }
 
 // WaitForUnixSocket waits until a Unix domain socket accepts connections.
