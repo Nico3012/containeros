@@ -2,7 +2,9 @@ package workload
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
@@ -13,34 +15,61 @@ import (
 )
 
 //go:embed compose.yaml
-var defaultComposeYAML string
+var composeTemplate string
 
 const (
-	DefaultImage       = "ghcr.io/nico3012/container-registry-example:latest"
-	ComposeFilePath    = "/etc/containeros/compose.yaml"
-	DockerBinPath      = "/usr/bin/docker"
+	ComposeFilePath     = "/etc/containeros/compose.yaml"
+	StacksDirPath       = "/opt/stacks"
+	ArcaneDataDirPath   = "/var/lib/arcane-data"
+	InitialPasswordFile = "/var/lib/arcane-data/initial-admin-password"
+	DockerBinPath       = "/usr/bin/docker"
+	ArcanePort          = 3552
+	ArcaneUID           = 65532
+	ArcaneGID           = 65532
 )
 
-// RenderComposeYAML returns the compose.yaml contents, optionally overriding the image.
-func RenderComposeYAML(imageOverride string) string {
-	if imageOverride == "" {
-		return defaultComposeYAML
+// GenerateEncryptionKey creates a cryptographically secure 32-byte hex key for Arcane.
+func GenerateEncryptionKey() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate encryption key: %w", err)
 	}
-	normalized := strings.ToLower(strings.TrimSpace(imageOverride))
-	return strings.Replace(defaultComposeYAML, DefaultImage, normalized, 1)
+	return hex.EncodeToString(b), nil
 }
 
-// WriteComposeFile writes the active compose.yaml to disk.
-func WriteComposeFile(path, imageOverride string) error {
+// RenderComposeYAML renders the embedded Arcane compose.yaml with the server's LAN IP and encryption key.
+func RenderComposeYAML(serverIP, encryptionKey string) string {
+	appURL := fmt.Sprintf("http://%s:%d", serverIP, ArcanePort)
+	out := strings.ReplaceAll(composeTemplate, "__ARCANE_APP_URL__", appURL)
+	out = strings.ReplaceAll(out, "__ARCANE_ENCRYPTION_KEY__", encryptionKey)
+	return out
+}
+
+// WriteComposeFile writes the rendered Arcane compose.yaml to disk.
+func WriteComposeFile(path, serverIP, encryptionKey string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(RenderComposeYAML(imageOverride)), 0o644)
+	return os.WriteFile(path, []byte(RenderComposeYAML(serverIP, encryptionKey)), 0o600)
 }
 
-// Deploy pulls and starts the workload using Docker Compose v2 with retries.
-func Deploy(ctx context.Context, imageOverride string) error {
-	if err := WriteComposeFile(ComposeFilePath, imageOverride); err != nil {
+// Deploy pulls and starts Arcane via Docker Compose with retries.
+func Deploy(ctx context.Context, serverIP string) error {
+	for _, dir := range []string{StacksDirPath, ArcaneDataDirPath} {
+		if err := os.MkdirAll(dir, 0o775); err != nil {
+			return fmt.Errorf("mkdir %s: %w", dir, err)
+		}
+		if err := os.Chown(dir, ArcaneUID, ArcaneGID); err != nil {
+			log.Printf("[workload] warning: chown %s to %d:%d failed: %v", dir, ArcaneUID, ArcaneGID, err)
+		}
+		_ = os.Chmod(dir, 0o775)
+	}
+
+	encKey, err := GenerateEncryptionKey()
+	if err != nil {
+		return err
+	}
+	if err := WriteComposeFile(ComposeFilePath, serverIP, encKey); err != nil {
 		return fmt.Errorf("write compose.yaml: %w", err)
 	}
 
@@ -58,7 +87,7 @@ func Deploy(ctx context.Context, imageOverride string) error {
 			return ctx.Err()
 		}
 
-		log.Printf("[workload] pulling image via docker compose (attempt %d/%d)...", attempt, maxAttempts)
+		log.Printf("[workload] pulling Arcane via docker compose (attempt %d/%d)...", attempt, maxAttempts)
 		if err := runDockerCompose(ctx, env, "pull"); err != nil {
 			log.Printf("[workload] docker compose pull failed: %v", err)
 			select {
@@ -69,7 +98,7 @@ func Deploy(ctx context.Context, imageOverride string) error {
 			}
 		}
 
-		log.Printf("[workload] starting container via docker compose up -d...")
+		log.Printf("[workload] starting Arcane via docker compose up -d...")
 		if err := runDockerCompose(ctx, env, "up", "-d", "--remove-orphans"); err != nil {
 			log.Printf("[workload] docker compose up failed: %v", err)
 			select {
@@ -82,7 +111,26 @@ func Deploy(ctx context.Context, imageOverride string) error {
 		return nil
 	}
 
-	return fmt.Errorf("failed to deploy workload after %d attempts", maxAttempts)
+	return fmt.Errorf("failed to deploy Arcane after %d attempts", maxAttempts)
+}
+
+// WaitForInitialPassword waits for Arcane to write /app/data/initial-admin-password
+// on first startup and returns the trimmed password (or empty string on timeout).
+func WaitForInitialPassword(ctx context.Context, timeout time.Duration) string {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(InitialPasswordFile); err == nil {
+			if pw := strings.TrimSpace(string(data)); pw != "" {
+				return pw
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return ""
 }
 
 func runDockerCompose(ctx context.Context, env []string, args ...string) error {

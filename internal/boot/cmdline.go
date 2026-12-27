@@ -5,14 +5,13 @@ import (
 	"strings"
 )
 
-// Config holds optional runtime overrides parsed from /proc/cmdline.
-// All fields are optional; by default ContainerOS uses DHCP and the embedded compose.yaml.
+// Config holds optional network/hostname overrides parsed from /proc/cmdline.
+// All fields are optional; by default ContainerOS uses DHCP and deploys Arcane.
 type Config struct {
 	Hostname string
 	StaticIP string   // e.g. "192.168.1.50/24"
 	Gateway  string   // e.g. "192.168.1.1"
 	DNS      []string // comma-separated, e.g. "1.1.1.1,8.8.8.8"
-	Image    string   // optional override for container image
 }
 
 // ParseCmdlineFile reads and parses /proc/cmdline.
@@ -53,10 +52,6 @@ func ParseCmdline(raw string) Config {
 				if trimmed := strings.TrimSpace(part); trimmed != "" {
 					cfg.DNS = append(cfg.DNS, trimmed)
 				}
-			}
-		case "containeros.image":
-			if v != "" {
-				cfg.Image = strings.ToLower(v)
 			}
 		}
 	}

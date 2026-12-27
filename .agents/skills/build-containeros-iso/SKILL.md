@@ -39,7 +39,7 @@ binaries (with C components statically linked against from-source `musl-libc`).
 | Docker Engine | `dockerd`, `docker-proxy` | Pure Go (`CGO_ENABLED=0`) | `github.com/moby/moby` |
 | Docker CLI & Compose | `docker`, `docker-compose` CLI plugin | Pure Go (`CGO_ENABLED=0`) | `github.com/docker/cli`, `github.com/docker/compose` |
 | NIC Firmware | Upstream Realtek `rtl_nic/*.fw` (bare-metal `r8169` support, e.g. Lenovo M75q) | Firmware blobs | `linux-firmware.git` (sparse checkout) |
-| Default Workload | `ghcr.io/nico3012/container-registry-example:latest` (bridge port `80:80`) | Embedded Compose manifest | `internal/workload/compose.yaml` |
+| Default Workload | **Arcane** (`ghcr.io/getarcaneapp/manager:latest`, port `3552:3552`, `/var/run/docker.sock`) | Embedded Compose manifest | `internal/workload/compose.yaml` |
 
 ---
 
@@ -52,7 +52,7 @@ binaries (with C components statically linked against from-source `musl-libc`).
    ```
    > On Windows, ensure Docker Desktop (WSL2 backend) is running with at least **10 GB** free disk space and **4 GB+ RAM**.
 2. Inspect `build/versions.env` and check if the user requested any workload or driver changes:
-   - **Target container image / Compose config**: `internal/workload/compose.yaml` (OCI image names must be lowercase, e.g. `ghcr.io/nico3012/container-registry-example:latest`)
+   - **Target container / Compose config**: `internal/workload/compose.yaml` (Arcane manager on port `3552`)
    - **Kernel drivers / display / NIC / Netfilter support**: `build/kernel.config.fragment`
    - **Boot entries / kernel arguments**: `build/grub.cfg`
 
@@ -110,16 +110,16 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 1. Confirm `out/containeros.iso` exists and check its size (typically ~100–130 MB):
    - PowerShell: `Get-Item out\containeros.iso`
    - POSIX: `ls -lh out/containeros.iso`
-2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** and verify the demo container serves HTTP 200 on port 80 via bridge port mapping (`80:80`):
+2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** and verify Arcane serves HTTP on port `3552`:
    ```sh
    qemu-system-x86_64 \
      -m 2048 -smp 2 \
      -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \
      -drive if=pflash,format=raw,file=/tmp/OVMF_VARS.fd \
      -cdrom out/containeros.iso -boot d -display none \
-     -nic user,model=virtio-net-pci,hostfwd=tcp::8080-:80
+     -nic user,model=virtio-net-pci,hostfwd=tcp::3552-:3552
    ```
-   Then verify `curl -fsS http://127.0.0.1:8080/` returns the demo page.
+   Then verify `curl -fsS http://127.0.0.1:3552/` returns Arcane's Web UI.
 
 ---
 
@@ -132,4 +132,4 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
   - `pcie_aspm=off` and `processor.max_cstate=1` prevent Realtek LAN drops and AMD Ryzen C-state freezes.
 - **Container `pivot_root` error on initramfs**: `cmd/init/main.go` sets `DOCKER_RAMDISK=true` for `dockerd` so `runc` runs cleanly on `initramfs` (`rootfs`).
 - **Missing NIC driver on specific hardware**: Add `CONFIG_<DRIVER>=y` to `build/kernel.config.fragment` and rebuild.
-- **Boot overrides (without rebuilding)**: Press `e` in GRUB to append `containeros.ip=192.168.1.50/24 containeros.gw=192.168.1.1 containeros.dns=1.1.1.1` or `containeros.image=ghcr.io/user/image:tag`.
+- **Boot overrides (without rebuilding)**: Press `e` in GRUB to append `containeros.ip=192.168.1.50/24 containeros.gw=192.168.1.1 containeros.dns=1.1.1.1`.

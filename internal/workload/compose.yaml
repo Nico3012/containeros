@@ -1,25 +1,16 @@
 services:
-  demo:
-    image: ghcr.io/nico3012/container-registry-example:latest
-    container_name: containeros-demo
+  arcane:
+    image: ghcr.io/getarcaneapp/manager:latest
+    container_name: arcane
     ports:
-      - "80:80"
-    restart: unless-stopped
-
-  ssh:
-    image: lscr.io/linuxserver/openssh-server:latest
-    container_name: containeros-ssh
-    tty: true
-    stdin_open: true
+      - "3552:3552"
     environment:
-      - PUID=1000
-      - PGID=1000
+      - ARCANE_APP_URL=__ARCANE_APP_URL__
+      - ARCANE_ENCRYPTION_KEY=__ARCANE_ENCRYPTION_KEY__
+      - ARCANE_PROJECTS_DIRECTORY=/opt/stacks
       - TZ=Europe/Berlin
-      - USER_NAME=admin
-      - USER_PASSWORD=containeros
-      - PASSWORD_ACCESS=true
-      - SUDO_ACCESS=true
-    ports:
-      - "22:2222"
-      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/arcane-data:/app/data
+      - /opt/stacks:/opt/stacks
     restart: unless-stopped

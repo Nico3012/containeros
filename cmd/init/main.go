@@ -117,15 +117,23 @@ func main() {
 	}
 	log.Printf("[runtime] dockerd is ready")
 
-	// 6. Pull and start the container via Docker Compose v2
-	if err := workload.Deploy(ctx, cfg.Image); err != nil {
+	// 6. Pull and start Arcane via Docker Compose
+	if err := workload.Deploy(ctx, lease.IP.String()); err != nil {
 		fatalStayAlive("workload deployment failed: %v", err)
 	}
+
+	initPass := workload.WaitForInitialPassword(ctx, 30*time.Second)
 
 	fmt.Println("======================================================")
 	fmt.Println("  ContainerOS is READY!")
 	fmt.Printf("  Server IP : %s\n", lease.IP.String())
-	fmt.Printf("  Demo URL  : http://%s/\n", lease.IP.String())
+	fmt.Printf("  Arcane UI : http://%s:%d/\n", lease.IP.String(), workload.ArcanePort)
+	fmt.Println("  Username  : arcane")
+	if initPass != "" {
+		fmt.Printf("  Password  : %s\n", initPass)
+	} else {
+		fmt.Println("  Password  : (see /var/lib/arcane-data/initial-admin-password or container logs)")
+	}
 	fmt.Println("======================================================")
 
 	// 7. Block forever as PID 1 until shutdown signal

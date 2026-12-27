@@ -12,7 +12,7 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
   - Latest stable `containerd` & `containerd-shim-runc-v2`
   - Latest stable `dockerd` & `docker-proxy` (Moby)
   - Latest stable `docker` CLI & `docker compose` CLI plugin
-- **Zero-Touch Startup**: Automatically acquires a LAN IP via DHCP, pulls `ghcr.io/nico3012/container-registry-example:latest` via Docker Compose (bridge networking with port `80:80`), and prints the server IP on the monitor.
+- **Zero-Touch Startup**: Automatically acquires a LAN IP via DHCP, generates a secure `ARCANE_ENCRYPTION_KEY`, pulls and starts **Arcane** (`ghcr.io/getarcaneapp/manager:latest`) via Docker Compose on port `3552`, and prints `http://<Server-IP>:3552/` on the monitor so you can manage all containers, stacks, and networks directly in the browser.
 
 ## AI Skills
 - **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.
@@ -46,4 +46,3 @@ ContainerOS works out of the box with DHCP. If needed, press `e` in GRUB and app
 - `containeros.ip=<cidr>` (e.g. `192.168.1.50/24`)
 - `containeros.gw=<ip>` (e.g. `192.168.1.1`)
 - `containeros.dns=<ip1,ip2>` (e.g. `1.1.1.1,8.8.8.8`)
-- `containeros.image=<ref>` (overrides default image in `internal/workload/compose.yaml`)

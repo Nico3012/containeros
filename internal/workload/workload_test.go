@@ -6,22 +6,31 @@ import (
 )
 
 func TestRenderComposeYAML(t *testing.T) {
-	def := RenderComposeYAML("")
-	if !strings.Contains(def, DefaultImage) {
-		t.Fatalf("default compose.yaml missing image %q:\n%s", DefaultImage, def)
+	key, err := GenerateEncryptionKey()
+	if err != nil {
+		t.Fatalf("GenerateEncryptionKey failed: %v", err)
 	}
-	if !strings.Contains(def, `"80:80"`) {
-		t.Fatalf("default compose.yaml missing port 80 mapping:\n%s", def)
-	}
-	if !strings.Contains(def, `"22:2222"`) || !strings.Contains(def, `"8080:8080"`) || !strings.Contains(def, "tty: true") {
-		t.Fatalf("default compose.yaml missing ssh/8080 service:\n%s", def)
-	}
-	if strings.Contains(def, "network_mode: host") {
-		t.Fatalf("default compose.yaml should use bridge port mapping instead of host network:\n%s", def)
+	if len(key) != 64 {
+		t.Fatalf("expected 64-char hex key, got len=%d", len(key))
 	}
 
-	custom := RenderComposeYAML("GHCR.IO/Example/App:v1")
-	if !strings.Contains(custom, "ghcr.io/example/app:v1") {
-		t.Fatalf("override image not normalized/applied:\n%s", custom)
+	rendered := RenderComposeYAML("192.168.1.212", key)
+	for _, want := range []string{
+		"ghcr.io/getarcaneapp/manager:latest",
+		`"3552:3552"`,
+		"ARCANE_APP_URL=http://192.168.1.212:3552",
+		"ARCANE_ENCRYPTION_KEY=" + key,
+		"/var/run/docker.sock:/var/run/docker.sock",
+		"/var/lib/arcane-data:/app/data",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("rendered compose.yaml missing %q:\n%s", want, rendered)
+		}
+	}
+
+	for _, forbidden := range []string{"container-registry-example", "openssh-server", "__ARCANE_"} {
+		if strings.Contains(rendered, forbidden) {
+			t.Fatalf("rendered compose.yaml should not contain %q:\n%s", forbidden, rendered)
+		}
 	}
 }
