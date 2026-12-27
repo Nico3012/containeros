@@ -97,7 +97,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/poweroff", func(w http.ResponseWriter, r *http.Request) {
 		s.handleAction(w, r, ActionPowerOff)
 	})
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // Start runs the HTTP server in a background goroutine until ctx is canceled.
@@ -251,9 +254,8 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
     h2 { margin: 1.25rem 0 .6rem; font-size: 1.05rem; color: #cbd5e1; }
     .meta { color: #94a3b8; font-size: .88rem; margin-bottom: 1.25rem; }
     .box { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: .9rem 1rem; margin-bottom: 1rem; font-size: .9rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
-    .chip { background: #334155; color: #e2e8f0; border: 0; border-radius: 6px; padding: .3rem .6rem; font-family: monospace; font-size: .82rem; cursor: pointer; }
-    .chip:hover { background: #475569; }
+    .dev-list { margin-top: .5rem; display: flex; flex-direction: column; gap: .35rem; }
+    .dev-row { background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: .35rem .6rem; font-family: monospace; font-size: .84rem; color: #e2e8f0; }
     label.opt { display: block; margin: .5rem 0; cursor: pointer; font-size: .92rem; }
     input[type=text] { width: 100%; box-sizing: border-box; padding: .6rem .75rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-family: monospace; font-size: .95rem; margin: .5rem 0 1rem; }
     .btns { display: flex; gap: .75rem; margin-top: 1rem; }
@@ -284,9 +286,9 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
       <div class="box">
         <div>Erkannte Block-Geraete (<code>/sys/block</code>):</div>
         {{if .Devices}}
-          <div class="chips">
+          <div class="dev-list">
             {{range .Devices}}
-              <button type="button" class="chip" onclick="pickDev('{{.Path}}')">{{.Path}} ({{.Size}}{{if .Model}} &middot; {{.Model}}{{end}})</button>
+              <div class="dev-row">{{.Path}} ({{.Size}}{{if .Model}} &middot; {{.Model}}{{end}})</div>
             {{end}}
           </div>
         {{else}}
@@ -299,7 +301,7 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
       <label class="opt"><input type="radio" name="mode" value="ram" onchange="toggleDev()"> Ohne Festplatte starten (nur RAM / tmpfs)</label>
 
       <div id="devWrap">
-        <input id="device" type="text" placeholder="/dev/nvme0n1 oder /dev/sda" value="">
+        <input id="device" type="text" value="" autocomplete="off">
       </div>
 
       <button id="startBtn" class="start" onclick="submitSetup()">Speicher einrichten &amp; Docker starten</button>
@@ -326,10 +328,18 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
     <div id="status"></div>
   </div>
   <script>
-    function pickDev(path) {
+    const STORAGE_KEY = 'containeros_device';
+    (function initDeviceField() {
       const inp = document.getElementById('device');
-      if (inp) inp.value = path;
-    }
+      if (!inp) return;
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) inp.value = saved;
+      } catch (e) {}
+      inp.addEventListener('input', () => {
+        try { localStorage.setItem(STORAGE_KEY, inp.value.trim()); } catch (e) {}
+      });
+    })();
     function toggleDev() {
       const mode = document.querySelector('input[name="mode"]:checked').value;
       document.getElementById('devWrap').style.display = (mode === 'ram') ? 'none' : 'block';
@@ -340,8 +350,11 @@ var indexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
       const errEl = document.getElementById('setupErr');
       errEl.textContent = '';
       if (mode !== 'ram' && !device) {
-        errEl.textContent = 'Bitte einen Geraetepfad eingeben (z.B. /dev/nvme0n1).';
+        errEl.textContent = 'Bitte einen Geraetepfad eingeben.';
         return;
+      }
+      if (device) {
+        try { localStorage.setItem(STORAGE_KEY, device); } catch (e) {}
       }
       if (mode === 'format') {
         if (!confirm('ACHTUNG: Alle Daten auf ' + device + ' werden UNWIDERRUFLICH geloescht und als ext4 formatiert! Fortfahren?')) return;

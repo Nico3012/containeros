@@ -30,16 +30,24 @@ func TestPowerAndSetupHandlers(t *testing.T) {
 	)
 	h := srv.Handler()
 
-	// 1. GET / in setup phase shows detected device and setup controls
+	// 1. GET / in setup phase shows detected device, Cache-Control: no-store, no clickable chips, and localStorage
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
 	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
+	}
 	body := rec.Body.String()
-	for _, want := range []string{"/dev/nvme0n1", "Speicher-Konfiguration", "Reboot", "Power Off"} {
+	for _, want := range []string{"/dev/nvme0n1", "Speicher-Konfiguration", "localStorage", "Reboot", "Power Off"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in HTML", want)
+		}
+	}
+	for _, forbidden := range []string{"pickDev(", "placeholder="} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("HTML should not contain %q", forbidden)
 		}
 	}
 
