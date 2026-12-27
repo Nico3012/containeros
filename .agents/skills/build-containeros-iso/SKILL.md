@@ -40,7 +40,7 @@ against from-source `musl-libc`).
 | Container Runtime | `containerd`, `containerd-shim-runc-v2` | Pure Go (`CGO_ENABLED=0`) | `github.com/containerd/containerd` |
 | Docker Engine | `dockerd`, `docker-proxy` | Pure Go (`CGO_ENABLED=0`) | `github.com/moby/moby` |
 | NIC Firmware | Upstream Realtek `rtl_nic/*.fw` (bare-metal `r8169` support, e.g. Lenovo M75q) | Firmware blobs | `linux-firmware.git` (sparse checkout) |
-| Default Workload | Built-on-boot **Web Terminal** (`FROM docker:cli` + `ttyd bash nano micro`, port `7681:7681`, `init: true`, `/var/run/docker.sock`, `/srv/stacks`) | Embedded `Dockerfile` | `internal/workload/Dockerfile` |
+| Default Workload | Prebuilt offline **Web Terminal** (`FROM docker:cli` + `ttyd bash nano micro`, port `7681:7681`, `init: true`, `/var/run/docker.sock`, `/srv/stacks`) | Prebuilt into `/var/lib/containeros/terminal-image.tar` during ISO build | `internal/workload/Dockerfile` |
 
 ---
 
@@ -106,7 +106,7 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 10. **`export`**: Exports `out/containeros.iso` to the host filesystem.
 
 ### Step 4: Verify the Generated ISO (UEFI End-to-End Check)
-1. Confirm `out/containeros.iso` exists and check its size (typically ~75–90 MB):
+1. Confirm `out/containeros.iso` exists and check its size (typically ~115–130 MB including the prebuilt offline `ttyd` image):
    - PowerShell: `Get-Item out\containeros.iso`
    - POSIX: `ls -lh out/containeros.iso`
 2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** with ports `8888` and `7681` forwarded (and an optional virtual disk), submit `POST /api/setup` to `http://127.0.0.1:8888/api/setup`, and verify `curl -fsS http://127.0.0.1:7681/` returns the `ttyd` web terminal.

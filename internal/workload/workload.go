@@ -1,11 +1,9 @@
 package workload
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,38 +15,14 @@ import (
 	"time"
 )
 
-//go:embed Dockerfile
-var terminalDockerfile string
-
 const (
-	DockerSockPath = "/var/run/docker.sock"
-	StacksDirPath  = "/srv/stacks"
-	ImageTag       = "containeros-terminal:latest"
-	ContainerName  = "containeros-terminal"
-	TerminalPort   = 7681
+	DockerSockPath       = "/var/run/docker.sock"
+	StacksDirPath        = "/srv/stacks"
+	PrebuiltImageTarPath = "/var/lib/containeros/terminal-image.tar"
+	ImageTag             = "containeros-terminal:latest"
+	ContainerName        = "containeros-terminal"
+	TerminalPort         = 7681
 )
-
-// BuildContextTar creates an in-memory tar archive containing the embedded Dockerfile.
-func BuildContextTar() ([]byte, error) {
-	var buf bytes.Buffer
-	tw := tar.NewWriter(&buf)
-	data := []byte(terminalDockerfile)
-	hdr := &tar.Header{
-		Name: "Dockerfile",
-		Mode: 0o644,
-		Size: int64(len(data)),
-	}
-	if err := tw.WriteHeader(hdr); err != nil {
-		return nil, err
-	}
-	if _, err := tw.Write(data); err != nil {
-		return nil, err
-	}
-	if err := tw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
 
 type createContainerRequest struct {
 	Image        string              `json:"Image"`
@@ -105,39 +79,36 @@ func newDockerHTTPClient() *http.Client {
 	}
 }
 
-// Deploy builds the embedded ttyd/docker-cli image and starts the web terminal container
-// directly via dockerd's Unix socket HTTP API (no host docker CLI or compose binary needed).
+// Deploy loads the prebuilt terminal image embedded in the ISO and starts the
+// web terminal container via dockerd's Unix socket API.
 func Deploy(ctx context.Context) error {
 	if err := os.MkdirAll(StacksDirPath, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", StacksDirPath, err)
 	}
 
-	tarBytes, err := BuildContextTar()
-	if err != nil {
-		return fmt.Errorf("create build context tar: %w", err)
-	}
-
 	client := newDockerHTTPClient()
 
-	const maxAttempts = 10
+	const maxAttempts = 5
+	loaded := false
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 
-		if imageExists(ctx, client, ImageTag) {
-			log.Printf("[workload] image %s already present in persistent storage; skipping rebuild", ImageTag)
-		} else {
-			log.Printf("[workload] building %s via dockerd API (attempt %d/%d)...", ImageTag, attempt, maxAttempts)
-			if err := buildImage(ctx, client, tarBytes); err != nil {
-				log.Printf("[workload] image build failed: %v", err)
+		if !loaded {
+			log.Printf("[workload] loading prebuilt image from %s (attempt %d/%d)...", PrebuiltImageTarPath, attempt, maxAttempts)
+			if err := loadImageTar(ctx, client, PrebuiltImageTarPath); err != nil {
+				log.Printf("[workload] image load failed: %v", err)
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
-				case <-time.After(time.Duration(attempt*2) * time.Second):
+				case <-time.After(2 * time.Second):
 					continue
 				}
 			}
+			loaded = true
+			// Free RAM occupied by the embedded tar in initramfs once loaded into Docker.
+			_ = os.Remove(PrebuiltImageTarPath)
 		}
 
 		log.Printf("[workload] starting %s on port %d...", ContainerName, TerminalPort)
@@ -146,7 +117,7 @@ func Deploy(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(3 * time.Second):
+			case <-time.After(2 * time.Second):
 				continue
 			}
 		}
@@ -156,22 +127,14 @@ func Deploy(ctx context.Context) error {
 	return fmt.Errorf("failed to deploy %s after %d attempts", ContainerName, maxAttempts)
 }
 
-func imageExists(ctx context.Context, client *http.Client, tag string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/images/"+tag+"/json", nil)
+func loadImageTar(ctx context.Context, client *http.Client, tarPath string) error {
+	f, err := os.Open(tarPath)
 	if err != nil {
-		return false
+		return fmt.Errorf("open %s: %w", tarPath, err)
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
-	}
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
-}
+	defer f.Close()
 
-func buildImage(ctx context.Context, client *http.Client, tarBytes []byte) error {
-	url := fmt.Sprintf("http://docker/build?t=%s&rm=true", ImageTag)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(tarBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/images/load?quiet=1", f)
 	if err != nil {
 		return err
 	}
@@ -185,27 +148,20 @@ func buildImage(ctx context.Context, client *http.Client, tarBytes []byte) error
 
 	if resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("dockerd /build HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return fmt.Errorf("dockerd /images/load HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
 		var msg struct {
-			Stream string `json:"stream"`
-			Error  string `json:"error"`
+			Error string `json:"error"`
 		}
-		if err := json.Unmarshal([]byte(line), &msg); err == nil {
-			if msg.Error != "" {
-				return fmt.Errorf("build error: %s", msg.Error)
-			}
-			if s := strings.TrimSpace(msg.Stream); s != "" {
-				log.Printf("[build] %s", s)
-			}
+		if err := json.Unmarshal([]byte(line), &msg); err == nil && msg.Error != "" {
+			return fmt.Errorf("load error: %s", msg.Error)
 		}
 	}
 	return scanner.Err()

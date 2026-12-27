@@ -1,5 +1,6 @@
 # Build outputs
 out/
+build/terminal-image.tar
 *.iso
 *.cpio
 *.cpio.gz

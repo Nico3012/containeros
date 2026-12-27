@@ -317,6 +317,7 @@ RUN mkdir -p /rootfs/usr/bin \
     /rootfs/run \
     /rootfs/tmp \
     /rootfs/root \
+    /rootfs/var/lib/containeros \
     /rootfs/var/lib/docker \
     /rootfs/var/lib/containerd
 
@@ -331,6 +332,7 @@ COPY --from=containerd-builder /out/containerd-shim-runc-v2  /rootfs/usr/bin/con
 COPY --from=moby-builder       /out/dockerd                  /rootfs/usr/bin/dockerd
 COPY --from=moby-builder       /out/docker-proxy             /rootfs/usr/bin/docker-proxy
 COPY --from=firmware-builder   /out/rtl_nic/                 /rootfs/lib/firmware/rtl_nic/
+COPY build/terminal-image.tar                                /rootfs/var/lib/containeros/terminal-image.tar
 
 # Copy Mozilla CA root certificates for HTTPS pulls and wire iptables symlinks
 RUN cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt \

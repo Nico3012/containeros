@@ -4,6 +4,12 @@ set -eu
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="$REPO_ROOT/out"
+TERMINAL_TAR="$SCRIPT_DIR/terminal-image.tar"
+
+cleanup() {
+    rm -f "$TERMINAL_TAR"
+}
+trap cleanup EXIT
 
 if [ "${1:-}" = "--update-versions" ]; then
     "$SCRIPT_DIR/update-versions.sh"
@@ -20,9 +26,13 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < "$SCRIPT_DIR/versions.env"
 
 export DOCKER_BUILDKIT=1
-echo "Building ContainerOS ISO from source..."
-
 cd "$REPO_ROOT"
+
+echo "Prebuilding offline containeros-terminal:latest image..."
+docker build --platform linux/amd64 -t containeros-terminal:latest -f internal/workload/Dockerfile internal/workload
+docker save containeros-terminal:latest -o "$TERMINAL_TAR"
+
+echo "Building ContainerOS ISO from source..."
 # shellcheck disable=SC2086
 docker build \
     --target export \
