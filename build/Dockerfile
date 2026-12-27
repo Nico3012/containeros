@@ -10,6 +10,7 @@ ARG MUSL_VERSION=1.2.6
 ARG LIBSECCOMP_VERSION=2.6.2
 ARG IPTABLES_VERSION=1.8.13
 ARG TINI_VERSION=v0.19.0
+ARG E2FSPROGS_VERSION=v1.47.4
 ARG LINUX_VERSION=7.3.11
 ARG RUNC_VERSION=v1.6.1
 ARG CONTAINERD_VERSION=v2.4.4
@@ -118,6 +119,8 @@ RUN cd "linux-${LINUX_VERSION}" \
     && grep -q '^CONFIG_NETFILTER_XT_MATCH_COMMENT=y' .config \
     && grep -q '^CONFIG_IP_NF_NAT=y' .config \
     && grep -q '^CONFIG_IP_NF_FILTER=y' .config \
+    && grep -q '^CONFIG_BLK_DEV_NVME=y' .config \
+    && grep -q '^CONFIG_EXT4_FS=y' .config \
     && make -j"$(nproc)" bzImage \
     && mkdir -p /out \
     && cp arch/x86/boot/bzImage /out/vmlinuz
@@ -187,6 +190,38 @@ RUN git clone --depth 1 --branch "${TINI_VERSION}" https://github.com/krallin/ti
     && cp tini-static /out/docker-init \
     && strip /out/docker-init \
     && file /out/docker-init
+
+# ------------------------------------------------------------------------------
+# Stage 3d: Compile e2fsprogs (mkfs.ext4) statically against musl-libc
+# Enables optional one-time ext4 disk formatting from the :8888 setup UI
+# ------------------------------------------------------------------------------
+FROM musl-builder AS e2fsprogs-builder
+
+ARG E2FSPROGS_VERSION
+
+WORKDIR /src
+RUN git clone --depth 1 --branch "${E2FSPROGS_VERSION}" https://github.com/tytso/e2fsprogs.git \
+    && cd e2fsprogs \
+    && CC=musl-gcc ./configure \
+         --prefix=/usr \
+         --disable-nls \
+         --disable-defrag \
+         --disable-debugfs \
+         --disable-imager \
+         --disable-resizer \
+         --disable-fsck \
+         --disable-e2initrd-helper \
+         --disable-fuse2fs \
+         --disable-uuidd \
+         CFLAGS="-Os" \
+         LDFLAGS="-static" \
+    && make -j"$(nproc)" libs \
+    && make -j"$(nproc)" -C misc mke2fs \
+    && mkdir -p /out \
+    && cp misc/mke2fs /out/mkfs.ext4 \
+    && strip /out/mkfs.ext4 \
+    && file /out/mkfs.ext4 \
+    && file /out/mkfs.ext4 | grep -q "statically linked"
 
 # ------------------------------------------------------------------------------
 # Stage 4: Compile containerd & containerd-shim-runc-v2 from source (pure Go)
@@ -290,6 +325,7 @@ COPY --from=init-builder       /out/init                     /rootfs/init
 COPY --from=tini-builder       /out/docker-init              /rootfs/usr/bin/docker-init
 COPY --from=runc-builder       /out/runc                     /rootfs/usr/bin/runc
 COPY --from=iptables-builder   /out/xtables-legacy-multi     /rootfs/usr/sbin/xtables-legacy-multi
+COPY --from=e2fsprogs-builder  /out/mkfs.ext4                /rootfs/usr/sbin/mkfs.ext4
 COPY --from=containerd-builder /out/containerd               /rootfs/usr/bin/containerd
 COPY --from=containerd-builder /out/containerd-shim-runc-v2  /rootfs/usr/bin/containerd-shim-runc-v2
 COPY --from=moby-builder       /out/dockerd                  /rootfs/usr/bin/dockerd
@@ -298,7 +334,7 @@ COPY --from=firmware-builder   /out/rtl_nic/                 /rootfs/lib/firmwar
 
 # Copy Mozilla CA root certificates for HTTPS pulls and wire iptables symlinks
 RUN cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt \
-    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/sbin/xtables-legacy-multi \
+    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/sbin/xtables-legacy-multi /rootfs/usr/sbin/mkfs.ext4 \
     && for cmd in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do \
          ln -sf xtables-legacy-multi "/rootfs/usr/sbin/${cmd}"; \
        done

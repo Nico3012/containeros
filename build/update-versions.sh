@@ -46,6 +46,7 @@ IPTABLES_VERSION="$(curl -fsSL "https://www.netfilter.org/projects/iptables/file
 
 LIBSECCOMP_VERSION="$(gh_latest seccomp/libseccomp | sed 's/^v//')"
 TINI_VERSION="$(gh_latest krallin/tini)"
+E2FSPROGS_VERSION="$(gh_latest tytso/e2fsprogs)"
 RUNC_VERSION="$(gh_latest opencontainers/runc)"
 CONTAINERD_VERSION="$(gh_latest containerd/containerd)"
 MOBY_VERSION="$(gh_latest moby/moby)"
@@ -58,6 +59,7 @@ MUSL_VERSION=$MUSL_VERSION
 LIBSECCOMP_VERSION=$LIBSECCOMP_VERSION
 IPTABLES_VERSION=$IPTABLES_VERSION
 TINI_VERSION=$TINI_VERSION
+E2FSPROGS_VERSION=$E2FSPROGS_VERSION
 LINUX_VERSION=$LINUX_VERSION
 RUNC_VERSION=$RUNC_VERSION
 CONTAINERD_VERSION=$CONTAINERD_VERSION

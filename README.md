@@ -11,7 +11,7 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
   - Latest stable `runc` (statically linked against `musl-libc` + `libseccomp`)
   - Latest stable `containerd` & `containerd-shim-runc-v2`
   - Latest stable `dockerd` & `docker-proxy` (Moby)
-- **Zero-Touch Web Terminal & Power Panel**: Automatically acquires a LAN IP via DHCP, starts a Docker-independent **Power Control Web UI** on port `8888` (`Reboot` / `Power Off`), builds `internal/workload/Dockerfile` (`FROM docker:cli` + `ttyd`, `bash`, `nano`, `micro`) directly on boot, starts it on port `7681` with `/var/run/docker.sock` and `/srv/stacks:/srv/stacks`, and prints both URLs on the monitor.
+- **Interactive Storage Setup & Power Control Panel (`:8888`)**: On boot, the ISO stays completely disk-agnostic and starts the Docker-independent **Control Panel** at `http://<Server-IP>:8888/`. Choose a persistent disk (e.g. `/dev/nvme0n1` or `/dev/sda` — mount existing `ext4` or format fresh with `mkfs.ext4`) or pure RAM mode. Once confirmed, `/var/lib/docker`, `/var/lib/containerd`, and `/srv/stacks` are bind-mounted, `containerd` & `dockerd` start, and the `ttyd` web terminal (`FROM docker:cli` + `bash`, `nano`, `micro`) launches on port `7681`. Clean **Reboot** & **Power Off** (`SIGTERM` → unmount → ACPI) are always available on `:8888`.
 
 ## AI Skills
 - **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.

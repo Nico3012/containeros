@@ -28,9 +28,6 @@ func EarlyMounts() error {
 		{source: "tmpfs", target: "/run", fstype: "tmpfs", flags: syscall.MS_NOSUID | syscall.MS_NODEV, data: "mode=0755"},
 		{source: "tmpfs", target: "/tmp", fstype: "tmpfs", flags: syscall.MS_NOSUID | syscall.MS_NODEV, data: "mode=1777"},
 		{source: "cgroup2", target: "/sys/fs/cgroup", fstype: "cgroup2", flags: syscall.MS_NOEXEC | syscall.MS_NOSUID | syscall.MS_NODEV},
-		// Docker & containerd state lives in RAM (tmpfs). OverlayFS works natively on tmpfs in Linux >= 5.11.
-		{source: "tmpfs", target: "/var/lib/containerd", fstype: "tmpfs", flags: 0, data: "mode=0711,size=75%"},
-		{source: "tmpfs", target: "/var/lib/docker", fstype: "tmpfs", flags: 0, data: "mode=0710,size=75%"},
 	}
 
 	for _, m := range specs {

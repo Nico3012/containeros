@@ -125,14 +125,18 @@ func Deploy(ctx context.Context) error {
 			return ctx.Err()
 		}
 
-		log.Printf("[workload] building %s via dockerd API (attempt %d/%d)...", ImageTag, attempt, maxAttempts)
-		if err := buildImage(ctx, client, tarBytes); err != nil {
-			log.Printf("[workload] image build failed: %v", err)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt*2) * time.Second):
-				continue
+		if imageExists(ctx, client, ImageTag) {
+			log.Printf("[workload] image %s already present in persistent storage; skipping rebuild", ImageTag)
+		} else {
+			log.Printf("[workload] building %s via dockerd API (attempt %d/%d)...", ImageTag, attempt, maxAttempts)
+			if err := buildImage(ctx, client, tarBytes); err != nil {
+				log.Printf("[workload] image build failed: %v", err)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(time.Duration(attempt*2) * time.Second):
+					continue
+				}
 			}
 		}
 
@@ -150,6 +154,19 @@ func Deploy(ctx context.Context) error {
 	}
 
 	return fmt.Errorf("failed to deploy %s after %d attempts", ContainerName, maxAttempts)
+}
+
+func imageExists(ctx context.Context, client *http.Client, tag string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/images/"+tag+"/json", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func buildImage(ctx context.Context, client *http.Client, tarBytes []byte) error {

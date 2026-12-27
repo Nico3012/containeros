@@ -34,8 +34,8 @@ against from-source `musl-libc`).
 | :--- | :--- | :--- | :--- |
 | Bootloader | **GRUB 2.12+** (BIOS + UEFI hybrid ISO via Debian stable) | `grub-mkrescue` (`xorriso` + `mtools`) | `build/grub.cfg` |
 | Kernel | Monolithic Linux kernel (`CONFIG_MODULES=n`, supports `v6.x`/`v7.x`+) | C (compiled from source) | `cdn.kernel.org` + `build/kernel.config.fragment` |
-| C Library, Netfilter & `docker-init` | `musl-libc`, static `libseccomp`, static `iptables` (`xtables-legacy-multi`), static `krallin/tini` (`/usr/bin/docker-init`) | C (compiled from upstream source, 100% static against `musl`) | `musl.libc.org` / Debian mirror, `seccomp/libseccomp`, `netfilter.org`, `krallin/tini` |
-| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12, IPv4 forwarding, SNTP, supervisor, `DOCKER_RAMDISK=true`, direct `dockerd` Unix-socket API deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
+| C Library, Netfilter & Disk Tools | `musl-libc`, static `libseccomp`, static `iptables`, static `krallin/tini` (`/usr/bin/docker-init`), static `e2fsprogs` (`/usr/sbin/mkfs.ext4`) | C (compiled from upstream source, 100% static against `musl`) | `musl.libc.org` / Debian mirror, `seccomp/libseccomp`, `netfilter.org`, `krallin/tini`, `tytso/e2fsprogs` |
+| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12, IPv4 forwarding, SNTP, `:8888` Setup & Power Control Panel, graceful shutdown + unmount, direct `dockerd` Unix-socket API deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
 | OCI Runtime | `runc` | Go + CGO statically linked against `musl-libc` & `libseccomp` | `github.com/opencontainers/runc` |
 | Container Runtime | `containerd`, `containerd-shim-runc-v2` | Pure Go (`CGO_ENABLED=0`) | `github.com/containerd/containerd` |
 | Docker Engine | `dockerd`, `docker-proxy` | Pure Go (`CGO_ENABLED=0`) | `github.com/moby/moby` |
@@ -92,8 +92,8 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 #### What the Multi-Stage Build Compiles (in Order)
 1. **`base-builder` (`debian:trixie-slim`)**: Installs modern build toolchain (GCC, CMake, OpenSSL, **GRUB 2.12**, `xorriso`, `mtools`, `cpio`, Mozilla CA certs) and the configured Go toolchain.
 2. **`musl-builder`**: Compiles `musl-libc` from source (`musl-gcc`, with Debian upstream mirror fallback), copies Linux UAPI headers, and compiles `libseccomp` statically against `musl-libc`.
-3. **`kernel-builder`**: Downloads the Linux kernel from `cdn.kernel.org/pub/linux/kernel/v<MAJOR>.x/`, merges `build/kernel.config.fragment` onto `x86_64_defconfig`, verifies critical symbols (`CONFIG_FB_SIMPLE=y`, `CONFIG_EFI_EARLYCON=y`, `CONFIG_R8169=y`, `CONFIG_REALTEK_PHY=y`, `CONFIG_IP_NF_TARGET_MASQUERADE=y`, `CONFIG_NETFILTER_XT_MATCH_COMMENT=y`), and compiles a monolithic `bzImage` (`vmlinuz`).
-4. **`runc-builder`**, **`iptables-builder`** & **`tini-builder`**: Compiles `runc` (with `libseccomp`), `iptables` (`xtables-legacy-multi`), and official `krallin/tini` (`/usr/bin/docker-init`) statically linked against `musl-libc` (enables full Docker bridge NAT, `-p` port mapping, and `--init` / `init: true`).
+3. **`kernel-builder`**: Downloads the Linux kernel from `cdn.kernel.org/pub/linux/kernel/v<MAJOR>.x/`, merges `build/kernel.config.fragment` onto `x86_64_defconfig`, verifies critical symbols (`CONFIG_FB_SIMPLE=y`, `CONFIG_EFI_EARLYCON=y`, `CONFIG_R8169=y`, `CONFIG_REALTEK_PHY=y`, `CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y`, `CONFIG_NETFILTER_XT_MATCH_COMMENT=y`, `CONFIG_IP_NF_NAT=y`, `CONFIG_IP_NF_FILTER=y`, `CONFIG_BLK_DEV_NVME=y`, `CONFIG_EXT4_FS=y`), and compiles a monolithic `bzImage` (`vmlinuz`).
+4. **`runc-builder`**, **`iptables-builder`**, **`tini-builder`** & **`e2fsprogs-builder`**: Compiles `runc`, `iptables`, `krallin/tini` (`/usr/bin/docker-init`), and `mkfs.ext4` statically linked against `musl-libc`.
 5. **`containerd-builder`**: Compiles static `containerd` and `containerd-shim-runc-v2` (`CGO_ENABLED=0`).
 6. **`moby-builder`**: Compiles static `dockerd` and `docker-proxy` (`CGO_ENABLED=0`).
 7. **`init-builder`**: Compiles `cmd/init` into a static `/init` binary (`CGO_ENABLED=0`).
@@ -109,16 +109,7 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 1. Confirm `out/containeros.iso` exists and check its size (typically ~75–90 MB):
    - PowerShell: `Get-Item out\containeros.iso`
    - POSIX: `ls -lh out/containeros.iso`
-2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** and verify the `ttyd` web terminal serves HTTP on port `7681`:
-   ```sh
-   qemu-system-x86_64 \
-     -m 2048 -smp 2 \
-     -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \
-     -drive if=pflash,format=raw,file=/tmp/OVMF_VARS.fd \
-     -cdrom out/containeros.iso -boot d -display none \
-     -nic user,model=virtio-net-pci,hostfwd=tcp::7681-:7681
-   ```
-   Then verify `curl -fsS http://127.0.0.1:7681/` returns the `ttyd` web terminal page.
+2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** with ports `8888` and `7681` forwarded (and an optional virtual disk), submit `POST /api/setup` to `http://127.0.0.1:8888/api/setup`, and verify `curl -fsS http://127.0.0.1:7681/` returns the `ttyd` web terminal.
 
 ---
 

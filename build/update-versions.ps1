@@ -75,6 +75,7 @@ try {
 $libseccompTag = Get-GitHubLatestStableTag "seccomp/libseccomp"
 $libseccompVersion = $libseccompTag -replace '^v', ''
 $tiniVersion = Get-GitHubLatestStableTag "krallin/tini"
+$e2fsprogsVersion = Get-GitHubLatestStableTag "tytso/e2fsprogs"
 $runcVersion = Get-GitHubLatestStableTag "opencontainers/runc"
 $containerdVersion = Get-GitHubLatestStableTag "containerd/containerd"
 $mobyVersion = Get-GitHubLatestStableTag "moby/moby" '^(?:docker-)?v([0-9]+\.[0-9]+\.[0-9]+)$'
@@ -87,6 +88,7 @@ MUSL_VERSION=$muslVersion
 LIBSECCOMP_VERSION=$libseccompVersion
 IPTABLES_VERSION=$iptablesVersion
 TINI_VERSION=$tiniVersion
+E2FSPROGS_VERSION=$e2fsprogsVersion
 LINUX_VERSION=$linuxStable
 RUNC_VERSION=$runcVersion
 CONTAINERD_VERSION=$containerdVersion

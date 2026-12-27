@@ -32,8 +32,8 @@ Research and verify all of the following online:
 1. **Linux Kernel** (`kernel.org`):
    - Check the latest `stable` / active `longterm` (LTS) release series and security advisories.
    - Check whether any required symbols in `build/kernel.config.fragment` (`CONFIG_FB_SIMPLE`, `CONFIG_EFI_EARLYCON`, `CONFIG_R8169`, `CONFIG_REALTEK_PHY`, `CONFIG_OVERLAY_FS`, `CONFIG_IP_NF_TARGET_MASQUERADE`, `CONFIG_NETFILTER_XT_MATCH_COMMENT`, cgroups v2) changed or were renamed.
-2. **C Library, Netfilter & Container Init** (`musl-libc`, `libseccomp`, `iptables`, `krallin/tini`):
-   - Check latest stable releases and CVEs on `musl.libc.org` (and Debian upstream pool), `github.com/seccomp/libseccomp`, `netfilter.org/projects/iptables/files/`, and `github.com/krallin/tini`.
+2. **C Library, Netfilter, Container Init & Disk Tools** (`musl-libc`, `libseccomp`, `iptables`, `krallin/tini`, `tytso/e2fsprogs`):
+   - Check latest stable releases and CVEs on `musl.libc.org` (and Debian upstream pool), `github.com/seccomp/libseccomp`, `netfilter.org/projects/iptables/files/`, `github.com/krallin/tini`, and `github.com/tytso/e2fsprogs`.
 3. **Container Stack & Cross-Component Compatibility** (`runc`, `containerd`, `moby/moby`):
    - Check the latest stable release of each project.
    - Verify **cross-component compatibility**:
