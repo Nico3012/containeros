@@ -49,8 +49,6 @@ TINI_VERSION="$(gh_latest krallin/tini)"
 RUNC_VERSION="$(gh_latest opencontainers/runc)"
 CONTAINERD_VERSION="$(gh_latest containerd/containerd)"
 MOBY_VERSION="$(gh_latest moby/moby)"
-DOCKER_CLI_VERSION="$(gh_latest docker/cli)"
-DOCKER_COMPOSE_VERSION="$(gh_latest docker/compose)"
 
 TS="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 cat > "$VERSIONS_FILE" <<EOF
@@ -64,8 +62,6 @@ LINUX_VERSION=$LINUX_VERSION
 RUNC_VERSION=$RUNC_VERSION
 CONTAINERD_VERSION=$CONTAINERD_VERSION
 MOBY_VERSION=$MOBY_VERSION
-DOCKER_CLI_VERSION=$DOCKER_CLI_VERSION
-DOCKER_COMPOSE_VERSION=$DOCKER_COMPOSE_VERSION
 GO_VERSION=$GO_VERSION
 EOF
 

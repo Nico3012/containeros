@@ -78,8 +78,6 @@ $tiniVersion = Get-GitHubLatestStableTag "krallin/tini"
 $runcVersion = Get-GitHubLatestStableTag "opencontainers/runc"
 $containerdVersion = Get-GitHubLatestStableTag "containerd/containerd"
 $mobyVersion = Get-GitHubLatestStableTag "moby/moby" '^(?:docker-)?v([0-9]+\.[0-9]+\.[0-9]+)$'
-$dockerCliVersion = Get-GitHubLatestStableTag "docker/cli"
-$dockerComposeVersion = Get-GitHubLatestStableTag "docker/compose"
 
 $timestamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $content = @"
@@ -93,8 +91,6 @@ LINUX_VERSION=$linuxStable
 RUNC_VERSION=$runcVersion
 CONTAINERD_VERSION=$containerdVersion
 MOBY_VERSION=$mobyVersion
-DOCKER_CLI_VERSION=$dockerCliVersion
-DOCKER_COMPOSE_VERSION=$dockerComposeVersion
 GO_VERSION=$goVersion
 "@
 

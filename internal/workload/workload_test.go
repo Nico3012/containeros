@@ -1,36 +1,54 @@
 package workload
 
 import (
+	"archive/tar"
+	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
 
-func TestRenderComposeYAML(t *testing.T) {
-	key, err := GenerateEncryptionKey()
+func TestBuildContextTar(t *testing.T) {
+	tarBytes, err := BuildContextTar()
 	if err != nil {
-		t.Fatalf("GenerateEncryptionKey failed: %v", err)
-	}
-	if len(key) != 64 {
-		t.Fatalf("expected 64-char hex key, got len=%d", len(key))
+		t.Fatalf("BuildContextTar failed: %v", err)
 	}
 
-	rendered := RenderComposeYAML("192.168.1.212", key)
-	for _, want := range []string{
-		"ghcr.io/getarcaneapp/manager:latest",
-		`"3552:3552"`,
-		"ARCANE_APP_URL=http://192.168.1.212:3552",
-		"ARCANE_ENCRYPTION_KEY=" + key,
-		"/var/run/docker.sock:/var/run/docker.sock",
-		"/var/lib/arcane-data:/app/data",
-	} {
-		if !strings.Contains(rendered, want) {
-			t.Fatalf("rendered compose.yaml missing %q:\n%s", want, rendered)
+	tr := tar.NewReader(bytes.NewReader(tarBytes))
+	hdr, err := tr.Next()
+	if err != nil {
+		t.Fatalf("read tar header: %v", err)
+	}
+	if hdr.Name != "Dockerfile" {
+		t.Fatalf("expected Dockerfile in tar, got %q", hdr.Name)
+	}
+	content, err := io.ReadAll(tr)
+	if err != nil {
+		t.Fatalf("read Dockerfile from tar: %v", err)
+	}
+	s := string(content)
+	for _, want := range []string{"FROM docker:cli", "ttyd", "bash", "nano", "micro", "/srv/stacks", "7681"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("Dockerfile missing %q:\n%s", want, s)
 		}
 	}
+}
 
-	for _, forbidden := range []string{"container-registry-example", "openssh-server", "__ARCANE_"} {
-		if strings.Contains(rendered, forbidden) {
-			t.Fatalf("rendered compose.yaml should not contain %q:\n%s", forbidden, rendered)
+func TestCreateContainerPayload(t *testing.T) {
+	payload, err := createContainerPayload()
+	if err != nil {
+		t.Fatalf("createContainerPayload failed: %v", err)
+	}
+	s := string(payload)
+	for _, want := range []string{
+		`"Image":"containeros-terminal:latest"`,
+		`"Init":true`,
+		`"7681/tcp"`,
+		`"/var/run/docker.sock:/var/run/docker.sock"`,
+		`"/srv/stacks:/srv/stacks"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("container payload missing %q:\n%s", want, s)
 		}
 	}
 }

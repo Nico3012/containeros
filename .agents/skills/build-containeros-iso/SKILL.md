@@ -4,8 +4,8 @@ description: >-
   Builds the minimal, Talos-inspired ContainerOS Live ISO completely from source
   using the configured versions in build/versions.env (musl-libc, libseccomp,
   iptables, krallin/tini, monolithic Linux kernel, runc, containerd, dockerd,
-  docker CLI, Docker Compose, GRUB 2.12, and the pure-Go PID 1 init system) and
-  verifies out/containeros.iso ready to boot on bare-metal UEFI/BIOS servers or VMs.
+  GRUB 2.12, and the pure-Go PID 1 init system) and verifies out/containeros.iso
+  ready to boot on bare-metal UEFI/BIOS servers or VMs.
 ---
 
 # Build ContainerOS Live ISO (From Source)
@@ -19,10 +19,12 @@ Docker BuildKit pipeline.
 > stable releases before building? Run the **`update-containeros-stack`** skill
 > first.
 
-The final Live ISO contains **no shell**, **no coreutils**, and **no glibc** —
-only the Linux kernel, a pure-Go PID 1 `/init`, upstream Realtek NIC firmware,
-CA certificates, and static Docker + Docker Compose + `iptables` + `tini`
-binaries (with C components statically linked against from-source `musl-libc`).
+The final Live ISO contains **no shell**, **no coreutils**, **no host docker
+CLI/compose binaries**, and **no glibc** — only the Linux kernel, a pure-Go PID 1
+`/init` (speaking directly to `dockerd` over `/var/run/docker.sock`), upstream
+Realtek NIC firmware, CA certificates, and static `dockerd`, `containerd`,
+`runc`, `iptables`, and `tini` binaries (with C components statically linked
+against from-source `musl-libc`).
 
 ---
 
@@ -33,13 +35,12 @@ binaries (with C components statically linked against from-source `musl-libc`).
 | Bootloader | **GRUB 2.12+** (BIOS + UEFI hybrid ISO via Debian stable) | `grub-mkrescue` (`xorriso` + `mtools`) | `build/grub.cfg` |
 | Kernel | Monolithic Linux kernel (`CONFIG_MODULES=n`, supports `v6.x`/`v7.x`+) | C (compiled from source) | `cdn.kernel.org` + `build/kernel.config.fragment` |
 | C Library, Netfilter & `docker-init` | `musl-libc`, static `libseccomp`, static `iptables` (`xtables-legacy-multi`), static `krallin/tini` (`/usr/bin/docker-init`) | C (compiled from upstream source, 100% static against `musl`) | `musl.libc.org` / Debian mirror, `seccomp/libseccomp`, `netfilter.org`, `krallin/tini` |
-| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12, IPv4 forwarding, SNTP, supervisor, `DOCKER_RAMDISK=true`, Compose deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
+| PID 1 Init | `/init` (mounts, DHCPv4 + Option 12, IPv4 forwarding, SNTP, supervisor, `DOCKER_RAMDISK=true`, direct `dockerd` Unix-socket API deployer) | Pure Go (`CGO_ENABLED=0`, zero external deps) | `cmd/init/`, `internal/` |
 | OCI Runtime | `runc` | Go + CGO statically linked against `musl-libc` & `libseccomp` | `github.com/opencontainers/runc` |
 | Container Runtime | `containerd`, `containerd-shim-runc-v2` | Pure Go (`CGO_ENABLED=0`) | `github.com/containerd/containerd` |
 | Docker Engine | `dockerd`, `docker-proxy` | Pure Go (`CGO_ENABLED=0`) | `github.com/moby/moby` |
-| Docker CLI & Compose | `docker`, `docker-compose` CLI plugin | Pure Go (`CGO_ENABLED=0`) | `github.com/docker/cli`, `github.com/docker/compose` |
 | NIC Firmware | Upstream Realtek `rtl_nic/*.fw` (bare-metal `r8169` support, e.g. Lenovo M75q) | Firmware blobs | `linux-firmware.git` (sparse checkout) |
-| Default Workload | **Arcane** (`ghcr.io/getarcaneapp/manager:latest`, port `3552:3552`, `/var/run/docker.sock`) | Embedded Compose manifest | `internal/workload/compose.yaml` |
+| Default Workload | Built-on-boot **Web Terminal** (`FROM docker:cli` + `ttyd bash nano micro`, port `7681:7681`, `init: true`, `/var/run/docker.sock`, `/srv/stacks`) | Embedded `Dockerfile` | `internal/workload/Dockerfile` |
 
 ---
 
@@ -52,7 +53,7 @@ binaries (with C components statically linked against from-source `musl-libc`).
    ```
    > On Windows, ensure Docker Desktop (WSL2 backend) is running with at least **10 GB** free disk space and **4 GB+ RAM**.
 2. Inspect `build/versions.env` and check if the user requested any workload or driver changes:
-   - **Target container / Compose config**: `internal/workload/compose.yaml` (Arcane manager on port `3552`)
+   - **Target container `Dockerfile`**: `internal/workload/Dockerfile` (`ttyd` + `docker:cli` web terminal on port `7681`)
    - **Kernel drivers / display / NIC / Netfilter support**: `build/kernel.config.fragment`
    - **Boot entries / kernel arguments**: `build/grub.cfg`
 
@@ -95,31 +96,29 @@ DOCKER_BUILDKIT=1 docker build --no-cache --pull --target export --output type=l
 4. **`runc-builder`**, **`iptables-builder`** & **`tini-builder`**: Compiles `runc` (with `libseccomp`), `iptables` (`xtables-legacy-multi`), and official `krallin/tini` (`/usr/bin/docker-init`) statically linked against `musl-libc` (enables full Docker bridge NAT, `-p` port mapping, and `--init` / `init: true`).
 5. **`containerd-builder`**: Compiles static `containerd` and `containerd-shim-runc-v2` (`CGO_ENABLED=0`).
 6. **`moby-builder`**: Compiles static `dockerd` and `docker-proxy` (`CGO_ENABLED=0`).
-7. **`docker-cli-builder`**: Compiles static `docker` CLI (`CGO_ENABLED=0`).
-8. **`compose-builder`**: Compiles static `docker-compose` CLI plugin (`CGO_ENABLED=0`, auto-detects Go module path across v2/v5+).
-9. **`init-builder`**: Compiles `cmd/init` into a static `/init` binary (`CGO_ENABLED=0`).
-10. **`firmware-builder`**: Sparse-checkouts upstream `rtl_nic/*.fw` firmware from `linux-firmware.git`.
-11. **`iso-builder`**:
+7. **`init-builder`**: Compiles `cmd/init` into a static `/init` binary (`CGO_ENABLED=0`).
+8. **`firmware-builder`**: Sparse-checkouts upstream `rtl_nic/*.fw` firmware from `linux-firmware.git`.
+9. **`iso-builder`**:
     - Assembles `/rootfs` with `/init`, all compiled binaries, `iptables` symlinks, `rtl_nic` firmware, and Mozilla CA certificates.
     - Verifies that **no shell** (`/bin/sh`, `/bin/bash`, `/usr/bin/sh`) exists in `/rootfs`.
     - Packs `/rootfs` into `/iso/boot/initramfs.cpio.gz`.
     - Packages `/iso/boot/vmlinuz`, `/iso/boot/initramfs.cpio.gz`, and `build/grub.cfg` into a hybrid BIOS+UEFI Live ISO using **GRUB 2.12** (`grub-mkrescue`).
-12. **`export`**: Exports `out/containeros.iso` to the host filesystem.
+10. **`export`**: Exports `out/containeros.iso` to the host filesystem.
 
 ### Step 4: Verify the Generated ISO (UEFI End-to-End Check)
-1. Confirm `out/containeros.iso` exists and check its size (typically ~100–130 MB):
+1. Confirm `out/containeros.iso` exists and check its size (typically ~75–90 MB):
    - PowerShell: `Get-Item out\containeros.iso`
    - POSIX: `ls -lh out/containeros.iso`
-2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** and verify Arcane serves HTTP on port `3552`:
+2. *(Recommended)* Boot-test `out/containeros.iso` in **QEMU with UEFI (OVMF)** and verify the `ttyd` web terminal serves HTTP on port `7681`:
    ```sh
    qemu-system-x86_64 \
      -m 2048 -smp 2 \
      -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \
      -drive if=pflash,format=raw,file=/tmp/OVMF_VARS.fd \
      -cdrom out/containeros.iso -boot d -display none \
-     -nic user,model=virtio-net-pci,hostfwd=tcp::3552-:3552
+     -nic user,model=virtio-net-pci,hostfwd=tcp::7681-:7681
    ```
-   Then verify `curl -fsS http://127.0.0.1:3552/` returns Arcane's Web UI.
+   Then verify `curl -fsS http://127.0.0.1:7681/` returns the `ttyd` web terminal page.
 
 ---
 

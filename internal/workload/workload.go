@@ -1,95 +1,133 @@
 package workload
 
 import (
+	"archive/tar"
+	"bufio"
+	"bytes"
 	"context"
-	"crypto/rand"
 	_ "embed"
-	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net"
+	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
 
-//go:embed compose.yaml
-var composeTemplate string
+//go:embed Dockerfile
+var terminalDockerfile string
 
 const (
-	ComposeFilePath     = "/etc/containeros/compose.yaml"
-	StacksDirPath       = "/opt/stacks"
-	ArcaneDataDirPath   = "/var/lib/arcane-data"
-	InitialPasswordFile = "/var/lib/arcane-data/initial-admin-password"
-	DockerBinPath       = "/usr/bin/docker"
-	ArcanePort          = 3552
-	ArcaneUID           = 65532
-	ArcaneGID           = 65532
+	DockerSockPath = "/var/run/docker.sock"
+	StacksDirPath  = "/srv/stacks"
+	ImageTag       = "containeros-terminal:latest"
+	ContainerName  = "containeros-terminal"
+	TerminalPort   = 7681
 )
 
-// GenerateEncryptionKey creates a cryptographically secure 32-byte hex key for Arcane.
-func GenerateEncryptionKey() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("generate encryption key: %w", err)
+// BuildContextTar creates an in-memory tar archive containing the embedded Dockerfile.
+func BuildContextTar() ([]byte, error) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	data := []byte(terminalDockerfile)
+	hdr := &tar.Header{
+		Name: "Dockerfile",
+		Mode: 0o644,
+		Size: int64(len(data)),
 	}
-	return hex.EncodeToString(b), nil
+	if err := tw.WriteHeader(hdr); err != nil {
+		return nil, err
+	}
+	if _, err := tw.Write(data); err != nil {
+		return nil, err
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
-// RenderComposeYAML renders the embedded Arcane compose.yaml with the server's LAN IP and encryption key.
-func RenderComposeYAML(serverIP, encryptionKey string) string {
-	appURL := fmt.Sprintf("http://%s:%d", serverIP, ArcanePort)
-	out := strings.ReplaceAll(composeTemplate, "__ARCANE_APP_URL__", appURL)
-	out = strings.ReplaceAll(out, "__ARCANE_ENCRYPTION_KEY__", encryptionKey)
-	return out
+type createContainerRequest struct {
+	Image        string              `json:"Image"`
+	ExposedPorts map[string]struct{} `json:"ExposedPorts"`
+	HostConfig   containerHostConfig `json:"HostConfig"`
 }
 
-// WriteComposeFile writes the rendered Arcane compose.yaml to disk.
-func WriteComposeFile(path, serverIP, encryptionKey string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(RenderComposeYAML(serverIP, encryptionKey)), 0o600)
+type containerHostConfig struct {
+	Init          bool                     `json:"Init"`
+	Binds         []string                 `json:"Binds"`
+	PortBindings  map[string][]portBinding `json:"PortBindings"`
+	RestartPolicy restartPolicy            `json:"RestartPolicy"`
 }
 
-// Deploy pulls and starts Arcane via Docker Compose with retries.
-func Deploy(ctx context.Context, serverIP string) error {
-	for _, dir := range []string{StacksDirPath, ArcaneDataDirPath} {
-		if err := os.MkdirAll(dir, 0o775); err != nil {
-			return fmt.Errorf("mkdir %s: %w", dir, err)
-		}
-		if err := os.Chown(dir, ArcaneUID, ArcaneGID); err != nil {
-			log.Printf("[workload] warning: chown %s to %d:%d failed: %v", dir, ArcaneUID, ArcaneGID, err)
-		}
-		_ = os.Chmod(dir, 0o775)
+type portBinding struct {
+	HostIP   string `json:"HostIp"`
+	HostPort string `json:"HostPort"`
+}
+
+type restartPolicy struct {
+	Name string `json:"Name"`
+}
+
+func createContainerPayload() ([]byte, error) {
+	portKey := fmt.Sprintf("%d/tcp", TerminalPort)
+	req := createContainerRequest{
+		Image: ImageTag,
+		ExposedPorts: map[string]struct{}{
+			portKey: {},
+		},
+		HostConfig: containerHostConfig{
+			Init: true,
+			Binds: []string{
+				DockerSockPath + ":" + DockerSockPath,
+				StacksDirPath + ":" + StacksDirPath,
+			},
+			PortBindings: map[string][]portBinding{
+				portKey: {{HostIP: "0.0.0.0", HostPort: fmt.Sprintf("%d", TerminalPort)}},
+			},
+			RestartPolicy: restartPolicy{Name: "unless-stopped"},
+		},
+	}
+	return json.Marshal(req)
+}
+
+func newDockerHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", DockerSockPath)
+			},
+		},
+	}
+}
+
+// Deploy builds the embedded ttyd/docker-cli image and starts the web terminal container
+// directly via dockerd's Unix socket HTTP API (no host docker CLI or compose binary needed).
+func Deploy(ctx context.Context) error {
+	if err := os.MkdirAll(StacksDirPath, 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", StacksDirPath, err)
 	}
 
-	encKey, err := GenerateEncryptionKey()
+	tarBytes, err := BuildContextTar()
 	if err != nil {
-		return err
-	}
-	if err := WriteComposeFile(ComposeFilePath, serverIP, encKey); err != nil {
-		return fmt.Errorf("write compose.yaml: %w", err)
+		return fmt.Errorf("create build context tar: %w", err)
 	}
 
-	env := append(os.Environ(),
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME=/root",
-		"DOCKER_CONFIG=/root/.docker",
-		"SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
-	)
+	client := newDockerHTTPClient()
 
-	// Retry pull + up in case LAN routing/DNS or ghcr.io needs a few seconds.
 	const maxAttempts = 10
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 
-		log.Printf("[workload] pulling Arcane via docker compose (attempt %d/%d)...", attempt, maxAttempts)
-		if err := runDockerCompose(ctx, env, "pull"); err != nil {
-			log.Printf("[workload] docker compose pull failed: %v", err)
+		log.Printf("[workload] building %s via dockerd API (attempt %d/%d)...", ImageTag, attempt, maxAttempts)
+		if err := buildImage(ctx, client, tarBytes); err != nil {
+			log.Printf("[workload] image build failed: %v", err)
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -98,9 +136,9 @@ func Deploy(ctx context.Context, serverIP string) error {
 			}
 		}
 
-		log.Printf("[workload] starting Arcane via docker compose up -d...")
-		if err := runDockerCompose(ctx, env, "up", "-d", "--remove-orphans"); err != nil {
-			log.Printf("[workload] docker compose up failed: %v", err)
+		log.Printf("[workload] starting %s on port %d...", ContainerName, TerminalPort)
+		if err := recreateAndStartContainer(ctx, client); err != nil {
+			log.Printf("[workload] container start failed: %v", err)
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -111,33 +149,100 @@ func Deploy(ctx context.Context, serverIP string) error {
 		return nil
 	}
 
-	return fmt.Errorf("failed to deploy Arcane after %d attempts", maxAttempts)
+	return fmt.Errorf("failed to deploy %s after %d attempts", ContainerName, maxAttempts)
 }
 
-// WaitForInitialPassword waits for Arcane to write /app/data/initial-admin-password
-// on first startup and returns the trimmed password (or empty string on timeout).
-func WaitForInitialPassword(ctx context.Context, timeout time.Duration) string {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(InitialPasswordFile); err == nil {
-			if pw := strings.TrimSpace(string(data)); pw != "" {
-				return pw
+func buildImage(ctx context.Context, client *http.Client, tarBytes []byte) error {
+	url := fmt.Sprintf("http://docker/build?t=%s&rm=true", ImageTag)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(tarBytes))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-tar")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("dockerd /build HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var msg struct {
+			Stream string `json:"stream"`
+			Error  string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(line), &msg); err == nil {
+			if msg.Error != "" {
+				return fmt.Errorf("build error: %s", msg.Error)
+			}
+			if s := strings.TrimSpace(msg.Stream); s != "" {
+				log.Printf("[build] %s", s)
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return ""
-		case <-time.After(500 * time.Millisecond):
-		}
 	}
-	return ""
+	return scanner.Err()
 }
 
-func runDockerCompose(ctx context.Context, env []string, args ...string) error {
-	fullArgs := append([]string{"compose", "-f", ComposeFilePath}, args...)
-	cmd := exec.CommandContext(ctx, DockerBinPath, fullArgs...)
-	cmd.Env = env
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+func recreateAndStartContainer(ctx context.Context, client *http.Client) error {
+	// Best-effort remove any existing container with the same name.
+	delReq, _ := http.NewRequestWithContext(ctx, http.MethodDelete, "http://docker/containers/"+ContainerName+"?force=true", nil)
+	if resp, err := client.Do(delReq); err == nil {
+		_ = resp.Body.Close()
+	}
+
+	payload, err := createContainerPayload()
+	if err != nil {
+		return err
+	}
+
+	createReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://docker/containers/create?name="+ContainerName, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	createReq.Header.Set("Content-Type", "application/json")
+
+	createResp, err := client.Do(createReq)
+	if err != nil {
+		return err
+	}
+	defer createResp.Body.Close()
+
+	createBody, _ := io.ReadAll(io.LimitReader(createResp.Body, 4096))
+	if createResp.StatusCode >= 300 {
+		return fmt.Errorf("create container HTTP %d: %s", createResp.StatusCode, strings.TrimSpace(string(createBody)))
+	}
+
+	var created struct {
+		ID string `json:"Id"`
+	}
+	if err := json.Unmarshal(createBody, &created); err != nil || created.ID == "" {
+		return fmt.Errorf("parse container ID: %w (%s)", err, string(createBody))
+	}
+
+	startReq, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://docker/containers/%s/start", created.ID), nil)
+	if err != nil {
+		return err
+	}
+	startResp, err := client.Do(startReq)
+	if err != nil {
+		return err
+	}
+	defer startResp.Body.Close()
+
+	if startResp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(startResp.Body, 4096))
+		return fmt.Errorf("start container HTTP %d: %s", startResp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }

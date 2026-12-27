@@ -3,7 +3,7 @@
 A minimal, immutable, Talos-inspired Live Container Operating System built completely from source using the latest stable upstream releases.
 
 ## Features
-- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs` for Docker/containerd), pure-Go RFC 2131 DHCPv4 networking (with Option 12 hostname `containeros`), IPv4 forwarding, SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true` support, and automatic Docker Compose workload deployment.
+- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs` for Docker/containerd), pure-Go RFC 2131 DHCPv4 networking (with Option 12 hostname `containeros`), IPv4 forwarding, SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true` support, and builds/starts the management web terminal directly via `dockerd`'s Unix socket HTTP API (no host `docker` CLI or `docker-compose` binary needed).
 - **No Shell, No Coreutils, No Installer**: Boots directly from a hybrid BIOS + UEFI (**GRUB 2.12**) Live ISO into RAM.
 - **100% Built From Source (Always Latest Stable)**:
   - Latest stable `musl-libc` + static `libseccomp` + static `iptables` (`xtables-legacy-multi` for full Docker bridge NAT & `-p` port mapping) + official `krallin/tini` (`/usr/bin/docker-init` for `docker --init` / Compose `init: true`)
@@ -11,8 +11,7 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
   - Latest stable `runc` (statically linked against `musl-libc` + `libseccomp`)
   - Latest stable `containerd` & `containerd-shim-runc-v2`
   - Latest stable `dockerd` & `docker-proxy` (Moby)
-  - Latest stable `docker` CLI & `docker compose` CLI plugin
-- **Zero-Touch Startup**: Automatically acquires a LAN IP via DHCP, generates a secure `ARCANE_ENCRYPTION_KEY`, pulls and starts **Arcane** (`ghcr.io/getarcaneapp/manager:latest`) via Docker Compose on port `3552`, and prints `http://<Server-IP>:3552/` on the monitor so you can manage all containers, stacks, and networks directly in the browser.
+- **Zero-Touch Web Terminal**: Automatically acquires a LAN IP via DHCP, builds `internal/workload/Dockerfile` (`FROM docker:cli` + `ttyd`, `bash`, `nano`, `micro`) directly on boot, starts it on port `7681` with `/var/run/docker.sock` and `/srv/stacks:/srv/stacks`, and prints `http://<Server-IP>:7681/` on the monitor. Inside the browser terminal you have full `docker` + `docker compose` access.
 
 ## AI Skills
 - **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.

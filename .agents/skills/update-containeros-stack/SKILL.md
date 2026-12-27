@@ -4,8 +4,8 @@ description: >-
   Researches the internet for the latest mutually compatible, security-patched
   stable upstream releases of all ContainerOS components (Debian stable base,
   GRUB 2.12+, Linux kernel, musl-libc, libseccomp, iptables, krallin/tini, Go,
-  runc, containerd, moby/dockerd, docker CLI, and Docker Compose), checks for
-  breaking changes, and updates build/versions.env, build/Dockerfile, and go.mod.
+  runc, containerd, and moby/dockerd), checks for breaking changes, and updates
+  build/versions.env, build/Dockerfile, and go.mod.
 ---
 
 # Update ContainerOS Stack (Research & Upgrade to Latest Stable)
@@ -34,15 +34,13 @@ Research and verify all of the following online:
    - Check whether any required symbols in `build/kernel.config.fragment` (`CONFIG_FB_SIMPLE`, `CONFIG_EFI_EARLYCON`, `CONFIG_R8169`, `CONFIG_REALTEK_PHY`, `CONFIG_OVERLAY_FS`, `CONFIG_IP_NF_TARGET_MASQUERADE`, `CONFIG_NETFILTER_XT_MATCH_COMMENT`, cgroups v2) changed or were renamed.
 2. **C Library, Netfilter & Container Init** (`musl-libc`, `libseccomp`, `iptables`, `krallin/tini`):
    - Check latest stable releases and CVEs on `musl.libc.org` (and Debian upstream pool), `github.com/seccomp/libseccomp`, `netfilter.org/projects/iptables/files/`, and `github.com/krallin/tini`.
-3. **Container Stack & Cross-Component Compatibility** (`runc`, `containerd`, `moby/moby`, `docker/cli`, `docker/compose`):
+3. **Container Stack & Cross-Component Compatibility** (`runc`, `containerd`, `moby/moby`):
    - Check the latest stable release of each project.
    - Verify **cross-component compatibility**:
-     - `moby/moby` ↔ `docker/cli` matching Engine/CLI release series
      - `containerd` ↔ `moby`/`runc` runtime API compatibility
-     - `docker/compose` CLI plugin ↔ Docker Engine API version
      - Minimum/maximum supported Go version across all Go projects
 4. **Go Toolchain** (`go.dev/dl`):
-   - Check the latest stable Go release and verify compatibility with `runc`, `containerd`, `moby`, `docker/cli`, `docker/compose`, and `cmd/init`.
+   - Check the latest stable Go release and verify compatibility with `runc`, `containerd`, `moby`, and `cmd/init`.
 5. **Build Base Image & Bootloader**:
    - Check whether `base-builder` in `build/Dockerfile` is still on the current stable Debian release (e.g., `debian:trixie-slim` or newer) with a current security-patched **GRUB 2.12+** bootloader, GCC, OpenSSL, and Mozilla CA root certificates.
 6. **Breaking Changes & Build-System Audit**:

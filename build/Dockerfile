@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 # ==============================================================================
 # ContainerOS: Complete From-Source Multi-Stage ISO Builder (Always Latest Stable)
-# Compiles musl-libc, libseccomp, monolithic Linux kernel, runc, containerd,
-# dockerd, docker CLI, Docker Compose, and pure-Go PID 1 init from source,
-# then packages a bootable BIOS+UEFI Live ISO (GRUB 2.12) with NO shell.
+# Compiles musl-libc, libseccomp, iptables, krallin/tini, monolithic Linux kernel,
+# runc, containerd, dockerd, and pure-Go PID 1 init from source, then packages a
+# bootable BIOS+UEFI Live ISO (GRUB 2.12) with NO shell and NO host docker CLI.
 # ==============================================================================
 
 ARG MUSL_VERSION=1.2.6
@@ -14,8 +14,6 @@ ARG LINUX_VERSION=7.3.11
 ARG RUNC_VERSION=v1.6.1
 ARG CONTAINERD_VERSION=v2.4.4
 ARG MOBY_VERSION=docker-v29.10.2
-ARG DOCKER_CLI_VERSION=v29.10.2
-ARG DOCKER_COMPOSE_VERSION=v5.8.0
 ARG GO_VERSION=1.27.5
 
 # ------------------------------------------------------------------------------
@@ -239,46 +237,7 @@ RUN git clone --depth 1 --branch "${MOBY_VERSION}" https://github.com/moby/moby.
     && file /out/dockerd /out/docker-proxy
 
 # ------------------------------------------------------------------------------
-# Stage 6: Compile Docker CLI from source (pure Go)
-# ------------------------------------------------------------------------------
-FROM base-builder AS docker-cli-builder
-
-ARG DOCKER_CLI_VERSION
-
-WORKDIR /src
-RUN git clone --depth 1 --branch "${DOCKER_CLI_VERSION}" https://github.com/docker/cli.git \
-    && cd cli \
-    && if [ ! -f go.mod ] && [ -f vendor.mod ]; then cp vendor.mod go.mod && cp vendor.sum go.sum; fi \
-    && MODFLAG=""; if [ -d vendor ]; then MODFLAG="-mod=vendor"; fi \
-    && mkdir -p /out \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-       go build -trimpath ${MODFLAG} \
-         -tags "netgo osusergo" \
-         -ldflags "-s -w -X github.com/docker/cli/cli/version.Version=${DOCKER_CLI_VERSION}" \
-         -o /out/docker ./cmd/docker \
-    && file /out/docker
-
-# ------------------------------------------------------------------------------
-# Stage 7: Compile Docker Compose CLI plugin from source (pure Go, v2/v5+)
-# ------------------------------------------------------------------------------
-FROM base-builder AS compose-builder
-
-ARG DOCKER_COMPOSE_VERSION
-
-WORKDIR /src
-RUN git clone --depth 1 --branch "${DOCKER_COMPOSE_VERSION}" https://github.com/docker/compose.git \
-    && cd compose \
-    && MODPATH="$(awk '/^module /{print $2}' go.mod)" \
-    && mkdir -p /out \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-       go build -trimpath \
-         -tags "netgo osusergo" \
-         -ldflags "-s -w -X ${MODPATH}/internal.Version=${DOCKER_COMPOSE_VERSION}" \
-         -o /out/docker-compose ./cmd \
-    && file /out/docker-compose
-
-# ------------------------------------------------------------------------------
-# Stage 8: Compile ContainerOS pure-Go PID 1 init binary
+# Stage 6: Compile ContainerOS pure-Go PID 1 init binary
 # ------------------------------------------------------------------------------
 FROM base-builder AS init-builder
 
@@ -314,9 +273,8 @@ WORKDIR /build
 # Create minimal rootfs directory layout (strictly no /bin/sh, no coreutils)
 RUN mkdir -p /rootfs/usr/bin \
     /rootfs/usr/sbin \
-    /rootfs/usr/libexec/docker/cli-plugins \
     /rootfs/etc/ssl/certs \
-    /rootfs/etc/containeros \
+    /rootfs/srv/stacks \
     /rootfs/lib/firmware/rtl_nic \
     /rootfs/proc \
     /rootfs/sys \
@@ -336,13 +294,11 @@ COPY --from=containerd-builder /out/containerd               /rootfs/usr/bin/con
 COPY --from=containerd-builder /out/containerd-shim-runc-v2  /rootfs/usr/bin/containerd-shim-runc-v2
 COPY --from=moby-builder       /out/dockerd                  /rootfs/usr/bin/dockerd
 COPY --from=moby-builder       /out/docker-proxy             /rootfs/usr/bin/docker-proxy
-COPY --from=docker-cli-builder /out/docker                   /rootfs/usr/bin/docker
-COPY --from=compose-builder    /out/docker-compose           /rootfs/usr/libexec/docker/cli-plugins/docker-compose
 COPY --from=firmware-builder   /out/rtl_nic/                 /rootfs/lib/firmware/rtl_nic/
 
-# Copy Mozilla CA root certificates for HTTPS pulls from ghcr.io and wire iptables symlinks
+# Copy Mozilla CA root certificates for HTTPS pulls and wire iptables symlinks
 RUN cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt \
-    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/sbin/xtables-legacy-multi /rootfs/usr/libexec/docker/cli-plugins/docker-compose \
+    && chmod 0755 /rootfs/init /rootfs/usr/bin/* /rootfs/usr/sbin/xtables-legacy-multi \
     && for cmd in iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore; do \
          ln -sf xtables-legacy-multi "/rootfs/usr/sbin/${cmd}"; \
        done
