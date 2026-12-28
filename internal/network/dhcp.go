@@ -83,6 +83,37 @@ func BuildDHCPPacket(msgType byte, xid uint32, mac net.HardwareAddr, requestedIP
 	return pkt
 }
 
+// BuildDHCPRenewPacket constructs an RFC 2131 DHCPv4 REQUEST packet for renewing
+// an existing lease (sets ciaddr to clientIP and omits Requested IP / Server ID).
+func BuildDHCPRenewPacket(xid uint32, mac net.HardwareAddr, clientIP net.IP) []byte {
+	pkt := make([]byte, 240, 300)
+	pkt[0] = dhcpOpRequest
+	pkt[1] = 1 // Ethernet
+	pkt[2] = byte(len(mac))
+	binary.BigEndian.PutUint32(pkt[4:8], xid)
+	binary.BigEndian.PutUint16(pkt[10:12], dhcpBroadcastFlag)
+	if ip4 := clientIP.To4(); ip4 != nil {
+		copy(pkt[12:16], ip4) // ciaddr
+	}
+	copy(pkt[28:44], mac)
+	binary.BigEndian.PutUint32(pkt[236:240], dhcpMagicCookie)
+
+	// Option 53: DHCP Message Type = REQUEST
+	pkt = append(pkt, optMessageType, 1, dhcpMsgRequest)
+
+	// Option 12: Host Name
+	const hostName = "containeros"
+	pkt = append(pkt, optHostName, byte(len(hostName)))
+	pkt = append(pkt, []byte(hostName)...)
+
+	// Option 55: Parameter Request List (Subnet Mask, Router, DNS)
+	pkt = append(pkt, optParamReqList, 3, optSubnetMask, optRouter, optDNS)
+
+	// End option
+	pkt = append(pkt, optEnd)
+	return pkt
+}
+
 // ParseDHCPPacket decodes an RFC 2131 DHCPv4 reply (OFFER/ACK/NAK) matching xid and mac.
 func ParseDHCPPacket(pkt []byte, xid uint32, mac net.HardwareAddr) (byte, Lease, error) {
 	if len(pkt) < 240 {

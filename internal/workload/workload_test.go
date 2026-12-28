@@ -12,7 +12,7 @@ func TestCreateContainerPayload(t *testing.T) {
 	}
 	s := string(payload)
 	for _, want := range []string{
-		`"Image":"containeros-terminal:latest"`,
+		`"Image":"containeros-terminal:prebuilt"`,
 		`"Init":true`,
 		`"7681/tcp"`,
 		`"/var/run/docker.sock:/var/run/docker.sock"`,

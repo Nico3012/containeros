@@ -19,7 +19,7 @@ const (
 	DockerSockPath       = "/var/run/docker.sock"
 	StacksDirPath        = "/srv/stacks"
 	PrebuiltImageTarPath = "/var/lib/containeros/terminal-image.tar"
-	ImageTag             = "containeros-terminal:latest"
+	ImageTag             = "containeros-terminal:prebuilt"
 	ContainerName        = "containeros-terminal"
 	TerminalPort         = 7681
 )

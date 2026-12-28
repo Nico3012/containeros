@@ -3,6 +3,7 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"net"
 	"time"
@@ -23,6 +24,8 @@ func ConfigureStatic(cidr, gateway string, dnsServers []string) (Lease, error) {
 func ConfigureDHCP(timeout time.Duration) (Lease, error) {
 	return Lease{}, errors.New("ConfigureDHCP is only supported on Linux")
 }
+
+func MaintainDHCP(ctx context.Context, current Lease) {}
 
 func WriteResolvConf(dns []net.IP) error {
 	return errors.New("WriteResolvConf is only supported on Linux")

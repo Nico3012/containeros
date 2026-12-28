@@ -57,4 +57,12 @@ func TestBuildAndParseDHCPPacket(t *testing.T) {
 	if lease.LeaseTime != 3600*time.Second {
 		t.Fatalf("unexpected lease time: %v", lease.LeaseTime)
 	}
+
+	renew := BuildDHCPRenewPacket(xid, mac, net.IPv4(192, 168, 1, 42))
+	if renew[0] != dhcpOpRequest {
+		t.Fatalf("expected renew op=1, got %d", renew[0])
+	}
+	if !net.IPv4(renew[12], renew[13], renew[14], renew[15]).Equal(net.IPv4(192, 168, 1, 42)) {
+		t.Fatalf("expected ciaddr=192.168.1.42, got %d.%d.%d.%d", renew[12], renew[13], renew[14], renew[15])
+	}
 }

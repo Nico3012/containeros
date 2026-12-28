@@ -28,9 +28,10 @@ done < "$SCRIPT_DIR/versions.env"
 export DOCKER_BUILDKIT=1
 cd "$REPO_ROOT"
 
-echo "Prebuilding offline containeros-terminal:latest image..."
-docker build --platform linux/amd64 -t containeros-terminal:latest -f internal/workload/Dockerfile internal/workload
-docker save containeros-terminal:latest -o "$TERMINAL_TAR"
+echo "Prebuilding offline containeros-terminal:prebuilt image..."
+# shellcheck disable=SC2086
+docker build --platform linux/amd64 -t containeros-terminal:prebuilt -f internal/workload/Dockerfile $BUILD_ARGS internal/workload
+docker save containeros-terminal:prebuilt -o "$TERMINAL_TAR"
 
 echo "Building ContainerOS ISO from source..."
 # shellcheck disable=SC2086

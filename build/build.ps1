@@ -36,12 +36,12 @@ $env:DOCKER_BUILDKIT = "1"
 
 Push-Location $RepoRoot
 try {
-    Write-Host "Prebuilding offline containeros-terminal:latest image..." -ForegroundColor Cyan
-    & docker build --platform linux/amd64 -t containeros-terminal:latest -f internal/workload/Dockerfile internal/workload
+    Write-Host "Prebuilding offline containeros-terminal:prebuilt image..." -ForegroundColor Cyan
+    & docker build --platform linux/amd64 -t containeros-terminal:prebuilt -f internal/workload/Dockerfile @BuildArgs internal/workload
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to build containeros-terminal image (exit code $LASTEXITCODE)"
     }
-    & docker save containeros-terminal:latest -o $TerminalTar
+    & docker save containeros-terminal:prebuilt -o $TerminalTar
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to save containeros-terminal image tar (exit code $LASTEXITCODE)"
     }

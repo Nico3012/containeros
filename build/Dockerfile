@@ -3,24 +3,26 @@
 # ContainerOS: Complete From-Source Multi-Stage ISO Builder (Always Latest Stable)
 # Compiles musl-libc, libseccomp, iptables, krallin/tini, monolithic Linux kernel,
 # runc, containerd, dockerd, and pure-Go PID 1 init from source, then packages a
-# bootable BIOS+UEFI Live ISO (GRUB 2.12) with NO shell and NO host docker CLI.
+# pure UEFI Direct-Boot (EFISTUB) Live ISO with NO GRUB, NO shell, and NO host docker CLI.
 # ==============================================================================
 
+ARG DEBIAN_BASE_IMAGE=debian:13.8-slim
 ARG MUSL_VERSION=1.2.6
 ARG LIBSECCOMP_VERSION=2.6.2
 ARG IPTABLES_VERSION=1.8.13
 ARG TINI_VERSION=v0.19.0
 ARG E2FSPROGS_VERSION=v1.47.4
 ARG LINUX_VERSION=7.3.11
+ARG LINUX_FIRMWARE_VERSION=20261224
 ARG RUNC_VERSION=v1.6.1
 ARG CONTAINERD_VERSION=v2.4.4
 ARG MOBY_VERSION=docker-v29.10.2
 ARG GO_VERSION=1.27.5
 
 # ------------------------------------------------------------------------------
-# Stage 0: Modern build environment (Debian Trixie: GCC 14, GRUB 2.12, OpenSSL 3)
+# Stage 0: Modern build environment (Debian Trixie: GCC 14, OpenSSL 3, xorriso)
 # ------------------------------------------------------------------------------
-FROM debian:trixie-slim AS base-builder
+FROM ${DEBIAN_BASE_IMAGE} AS base-builder
 
 ARG GO_VERSION
 
@@ -38,8 +40,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     flex \
     git \
     gperf \
-    grub-efi-amd64-bin \
-    grub-pc-bin \
     libelf-dev \
     libssl-dev \
     libtool \
@@ -47,8 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
     xorriso \
     xz-utils \
-    && rm -rf /var/lib/apt/lists/* \
-    && grub-mkrescue --version
+    && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" \
     | tar -C /usr/local -xzf -
@@ -111,6 +110,8 @@ RUN cd "linux-${LINUX_VERSION}" \
     && make x86_64_defconfig \
     && ./scripts/kconfig/merge_config.sh -m .config /src/kernel.config.fragment \
     && make olddefconfig \
+    && grep -q '^CONFIG_EFI_STUB=y' .config \
+    && grep -q '^CONFIG_CMDLINE_BOOL=y' .config \
     && grep -q '^CONFIG_FB_SIMPLE=y' .config \
     && grep -q '^CONFIG_EFI_EARLYCON=y' .config \
     && grep -q '^CONFIG_R8169=y' .config \
@@ -287,12 +288,14 @@ RUN mkdir -p /out \
     && file /out/init
 
 # ------------------------------------------------------------------------------
-# Stage 8b: Fetch upstream Realtek rtl_nic firmware blobs (cached)
+# Stage 8b: Fetch pinned upstream Realtek rtl_nic firmware blobs
 # ------------------------------------------------------------------------------
 FROM base-builder AS firmware-builder
 
+ARG LINUX_FIRMWARE_VERSION
+
 RUN mkdir -p /out/rtl_nic \
-    && git clone --depth 1 --sparse https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git /tmp/fw \
+    && git clone --depth 1 --branch "${LINUX_FIRMWARE_VERSION}" --sparse https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git /tmp/fw \
     && cd /tmp/fw \
     && git sparse-checkout set rtl_nic \
     && cp rtl_nic/*.fw /out/rtl_nic/ \
@@ -347,16 +350,24 @@ RUN if [ -e /rootfs/bin/sh ] || [ -e /rootfs/bin/bash ] || [ -e /rootfs/usr/bin/
     fi
 
 # Pack initramfs.cpio.gz
-RUN mkdir -p /iso/boot/grub /out \
+RUN mkdir -p /iso /out \
     && cd /rootfs \
-    && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -1 > /iso/boot/initramfs.cpio.gz
+    && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -1 > /tmp/initramfs.cpio.gz
 
-# Copy Linux kernel & GRUB config and generate hybrid BIOS + UEFI Live ISO (GRUB 2.12)
-COPY --from=kernel-builder /out/vmlinuz /iso/boot/vmlinuz
-COPY build/grub.cfg /iso/boot/grub/grub.cfg
+# Copy Linux EFISTUB kernel and build a pure UEFI Direct-Boot ISO (NO GRUB!)
+COPY --from=kernel-builder /out/vmlinuz /tmp/vmlinuz
 
-RUN grub-mkrescue -o /out/containeros.iso /iso \
-    && ls -lh /iso/boot/vmlinuz /iso/boot/initramfs.cpio.gz /out/containeros.iso
+RUN SIZE_MB=$(( ( $(stat -c%s /tmp/vmlinuz) + $(stat -c%s /tmp/initramfs.cpio.gz) ) / 1048576 + 16 )) \
+    && truncate -s "${SIZE_MB}M" /iso/efiboot.img \
+    && mformat -i /iso/efiboot.img -F :: \
+    && mmd -i /iso/efiboot.img ::/EFI ::/EFI/BOOT \
+    && mcopy -i /iso/efiboot.img /tmp/vmlinuz ::/EFI/BOOT/BOOTX64.EFI \
+    && mcopy -i /iso/efiboot.img /tmp/initramfs.cpio.gz ::/initramfs.cpio.gz \
+    && xorriso -as mkisofs \
+         -R -J -V "CONTAINEROS" \
+         -e efiboot.img -no-emul-boot \
+         -o /out/containeros.iso /iso \
+    && ls -lh /tmp/vmlinuz /tmp/initramfs.cpio.gz /iso/efiboot.img /out/containeros.iso
 
 # ------------------------------------------------------------------------------
 # Stage 10: Export artifact (containeros.iso)

@@ -3,6 +3,7 @@
 package network
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -148,6 +149,164 @@ func ConfigureDHCP(timeout time.Duration) (Lease, error) {
 		time.Sleep(1 * time.Second)
 	}
 	return Lease{}, errors.New("DHCPv4 timed out on all Ethernet interfaces")
+}
+
+// MaintainDHCP runs in the background to renew the DHCPv4 lease at T1 (half the
+// lease duration) and automatically re-acquire the lease if the Ethernet link
+// goes down and comes back up (e.g. cable unplug/replug or switch reboot).
+func MaintainDHCP(ctx context.Context, current Lease) {
+	if current.Interface == "" {
+		return
+	}
+
+	nextRenew := time.Now().Add(renewInterval(current.LeaseTime))
+	wasDown := !hasCarrier(current.Interface)
+
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			carrierUp := hasCarrier(current.Interface)
+			if !carrierUp {
+				if !wasDown {
+					log.Printf("[net] link down on %s", current.Interface)
+					wasDown = true
+				}
+				continue
+			}
+
+			if wasDown {
+				log.Printf("[net] link restored on %s; re-acquiring DHCPv4 lease...", current.Interface)
+				// Give PHY / switch port a brief moment to settle.
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(1 * time.Second):
+				}
+				_ = setInterfaceUp(current.Interface)
+
+				newLease, err := requestDHCP(current.Interface, 6*time.Second)
+				if err != nil {
+					log.Printf("[net] DHCPv4 after link restore on %s failed: %v (will retry)", current.Interface, err)
+					continue
+				}
+				if err := applyLease(newLease); err != nil {
+					log.Printf("[net] apply lease after link restore failed: %v (will retry)", err)
+					continue
+				}
+				current = newLease
+				wasDown = false
+				nextRenew = time.Now().Add(renewInterval(current.LeaseTime))
+				log.Printf("[net] link restored READY on %s -> IP=%s GW=%s Lease=%s", current.Interface, current.IP, current.Gateway, current.LeaseTime)
+				continue
+			}
+
+			if time.Now().Before(nextRenew) {
+				continue
+			}
+
+			log.Printf("[net] renewing DHCPv4 lease on %s (current IP=%s)...", current.Interface, current.IP)
+			newLease, err := renewDHCP(current, 6*time.Second)
+			if err != nil {
+				log.Printf("[net] DHCPv4 renew failed (%v); falling back to full DISCOVER...", err)
+				newLease, err = requestDHCP(current.Interface, 6*time.Second)
+			}
+			if err != nil {
+				log.Printf("[net] DHCPv4 renewal on %s failed: %v (retrying in 30s)", current.Interface, err)
+				nextRenew = time.Now().Add(30 * time.Second)
+				continue
+			}
+			if err := applyLease(newLease); err != nil {
+				log.Printf("[net] failed to apply renewed lease on %s: %v", current.Interface, err)
+				nextRenew = time.Now().Add(30 * time.Second)
+				continue
+			}
+			current = newLease
+			nextRenew = time.Now().Add(renewInterval(current.LeaseTime))
+			log.Printf("[net] DHCPv4 lease renewed on %s -> IP=%s Lease=%s (next renew in %s)", current.Interface, current.IP, current.LeaseTime, renewInterval(current.LeaseTime))
+		}
+	}
+}
+
+func renewInterval(leaseTime time.Duration) time.Duration {
+	if leaseTime <= 0 {
+		leaseTime = time.Hour
+	}
+	t1 := leaseTime / 2
+	if t1 < 30*time.Second {
+		return 30 * time.Second
+	}
+	return t1
+}
+
+func hasCarrier(ifaceName string) bool {
+	b, err := os.ReadFile(filepath.Join("/sys/class/net", ifaceName, "carrier"))
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(b)) == "1"
+}
+
+func renewDHCP(current Lease, timeout time.Duration) (Lease, error) {
+	iface, err := net.InterfaceByName(current.Interface)
+	if err != nil {
+		return Lease{}, err
+	}
+	if len(iface.HardwareAddr) != 6 {
+		return Lease{}, fmt.Errorf("interface %s has invalid MAC %v", current.Interface, iface.HardwareAddr)
+	}
+
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, syscall.IPPROTO_UDP)
+	if err != nil {
+		return Lease{}, err
+	}
+	defer syscall.Close(fd)
+
+	_ = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+	_ = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1)
+	if err := syscall.SetsockoptString(fd, syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, current.Interface); err != nil {
+		return Lease{}, fmt.Errorf("SO_BINDTODEVICE(%s): %w", current.Interface, err)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: 68}); err != nil {
+		return Lease{}, fmt.Errorf("bind :68: %w", err)
+	}
+
+	tv := syscall.NsecToTimeval((2 * time.Second).Nanoseconds())
+	_ = syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &tv)
+
+	var xidBytes [4]byte
+	_, _ = rand.Read(xidBytes[:])
+	xid := binary.BigEndian.Uint32(xidBytes[:])
+
+	dest := &syscall.SockaddrInet4{Port: 67, Addr: [4]byte{255, 255, 255, 255}}
+	if srv4 := current.ServerID.To4(); srv4 != nil {
+		copy(dest.Addr[:], srv4)
+	}
+
+	req := BuildDHCPRenewPacket(xid, iface.HardwareAddr, current.IP)
+	if err := syscall.Sendto(fd, req, 0, dest); err != nil {
+		return Lease{}, fmt.Errorf("send RENEW: %w", err)
+	}
+
+	ack, err := waitDHCPMessage(fd, xid, iface.HardwareAddr, dhcpMsgAck, timeout)
+	if err != nil {
+		return Lease{}, fmt.Errorf("wait RENEW ACK: %w", err)
+	}
+	ack.Interface = current.Interface
+	if ack.ServerID == nil {
+		ack.ServerID = current.ServerID
+	}
+	if ack.Gateway == nil {
+		ack.Gateway = current.Gateway
+	}
+	if len(ack.DNS) == 0 {
+		ack.DNS = current.DNS
+	}
+	return ack, nil
 }
 
 func applyLease(lease Lease) error {

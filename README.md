@@ -1,47 +1,38 @@
 # ContainerOS
 
-A minimal, immutable, Talos-inspired Live Container Operating System built completely from source using the latest stable upstream releases.
+A minimal, immutable, Talos-inspired Live Container Operating System built completely from source using explicitly pinned stable upstream releases.
+
+- **Project Goals & Guidelines:** See [PROJECT.md](PROJECT.md)
+- **Target Hardware Platform:** See [TARGET_HARDWARE.md](TARGET_HARDWARE.md)
+- **Software Bill of Materials (Third-Party Components):** See [SBOM.md](SBOM.md)
 
 ## Features
-- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs` for Docker/containerd), pure-Go RFC 2131 DHCPv4 networking (with Option 12 hostname `containeros`), IPv4 forwarding, SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true` support, and builds/starts the management web terminal directly via `dockerd`'s Unix socket HTTP API (no host `docker` CLI or `docker-compose` binary needed).
-- **No Shell, No Coreutils, No Installer**: Boots directly from a hybrid BIOS + UEFI (**GRUB 2.12**) Live ISO into RAM.
-- **100% Built From Source (Always Latest Stable)**:
-  - Latest stable `musl-libc` + static `libseccomp` + static `iptables` (`xtables-legacy-multi` for full Docker bridge NAT & `-p` port mapping) + official `krallin/tini` (`/usr/bin/docker-init` for `docker --init` / Compose `init: true`)
-  - Latest stable monolithic Linux kernel (`CONFIG_MODULES=n`, built-in OverlayFS, cgroups v2, namespaces, seccomp, UEFI `simplefb` + `efifb` earlycon, and server/VM Ethernet NIC drivers + upstream `rtl_nic` firmware)
-  - Latest stable `runc` (statically linked against `musl-libc` + `libseccomp`)
-  - Latest stable `containerd` & `containerd-shim-runc-v2`
-  - Latest stable `dockerd` & `docker-proxy` (Moby)
-- **Interactive Storage Setup & Power Control Panel (`:8888`)**: On boot, the ISO stays completely disk-agnostic and starts the Docker-independent **Control Panel** at `http://<Server-IP>:8888/`. Choose a persistent disk (e.g. `/dev/nvme0n1` or `/dev/sda` — mount existing `ext4` or format fresh with `mkfs.ext4`) or pure RAM mode. Once confirmed, `/var/lib/docker`, `/var/lib/containerd`, and `/srv/stacks` are bind-mounted, `containerd` & `dockerd` start, and the **prebuilt offline `ttyd` web terminal** (`FROM docker:cli` + `bash`, `nano`, `micro`, embedded directly in the ISO — zero Docker Hub download at boot!) loads in ~1–2 seconds and launches on port `7681`. Clean **Reboot** & **Power Off** (`SIGTERM` → unmount → ACPI) are always available on `:8888`.
+- **Pure-Go PID 1 (`/init`)**: Zero external Go dependencies. Handles early Linux mounts (`proc`, `sysfs`, `devtmpfs`, `cgroup2`, RAM-backed `tmpfs`), pure-Go RFC 2131 DHCPv4 networking (Option 12 hostname `containeros`), IPv4 forwarding, SNTP clock sync, daemon supervision, `DOCKER_RAMDISK=true`, and direct `dockerd` Unix-socket HTTP API deployment (no host `docker` CLI or `docker-compose` binary).
+- **No Bootloader, No Shell, No Coreutils, No Installer**: Boots directly from a pure **UEFI Direct-Boot (`EFISTUB`)** Live ISO into RAM — zero GRUB, zero BIOS legacy code.
+- **100% Built From Source with Explicit Version Pins (`build/versions.env`)**:
+  - `musl-libc`, static `libseccomp`, static `iptables` (`xtables-legacy-multi`), static `krallin/tini` (`/usr/bin/docker-init`), static `e2fsprogs` (`mkfs.ext4`)
+  - Monolithic Linux kernel (`CONFIG_MODULES=n`, built-in OverlayFS, cgroups v2, namespaces, seccomp, UEFI `simplefb`/`efifb`, NVMe + `ext4`, Realtek `r8169` + pinned `rtl_nic` firmware)
+  - `runc`, `containerd`, `containerd-shim-runc-v2`, `dockerd`, `docker-proxy`
+- **Interactive Storage Setup & Power Control Panel (`:8888`)**: On boot, `:8888` starts before Docker. Choose a persistent disk (e.g. `/dev/nvme0n1` — mount existing `ext4` or format with `mkfs.ext4`) or pure RAM mode. Once confirmed, `/var/lib/docker`, `/var/lib/containerd`, and `/srv/stacks` are bind-mounted, Docker starts, and the **prebuilt offline `ttyd` web terminal** (`containeros-terminal:prebuilt` on port `7681`) loads directly from the ISO with zero Docker Hub requests. Clean **Reboot** & **Power Off** are always available on `:8888`.
 
 ## AI Skills
-- **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Performs detailed live internet research & compatibility checks and updates all components (`build/versions.env`, `build/Dockerfile`, `go.mod`) to the latest mutually compatible stable releases.
-- **`build-containeros-iso`** ([.agents/skills/build-containeros-iso/SKILL.md](.agents/skills/build-containeros-iso/SKILL.md)): Compiles everything from source and builds + verifies `out/containeros.iso`.
+1. **`build-containeros-iso`** ([.agents/skills/build-containeros-iso/SKILL.md](.agents/skills/build-containeros-iso/SKILL.md)): Builds and verifies `out/containeros.iso` strictly from the currently pinned versions in `build/versions.env` (no version lookups).
+2. **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Checks every dependency at its upstream source, reads release notes, updates pinned versions, Go init code, `SBOM.md`, and `build-containeros-iso` (does not build the ISO), and reports whether the persistent disk must be reformatted.
+3. **`audit-containeros-architecture`** ([.agents/skills/audit-containeros-architecture/SKILL.md](.agents/skills/audit-containeros-architecture/SKILL.md)): Critically audits whether all dependencies and architectural choices are still state of the art, actively maintained, and independent — advisory only, changes nothing automatically.
 
-## Build the Live ISO
-
-### Option 1: Using the AI Skills (Recommended)
-1. *(Optional)* Ask your AI agent to run **`update-containeros-stack`** to research and update all components to the latest stable versions.
-2. Ask your AI agent to run **`build-containeros-iso`** to compile and verify `out/containeros.iso`.
-
-### Option 2: Manual Build
+## Manual Build
 Requires Docker with BuildKit enabled.
 
 - **Windows (PowerShell)**:
   ```powershell
-  # Refresh build/versions.env to latest stable releases and build ISO:
-  .\build\build.ps1 -UpdateVersions
+  .\build\build.ps1
   ```
 - **Linux / macOS / WSL**:
   ```sh
-  # Refresh build/versions.env to latest stable releases and build ISO:
-  ./build/build.sh --update-versions
+  ./build/build.sh
   ```
 
 The bootable Live ISO is exported to `out/containeros.iso`.
 
-## Optional Kernel Boot Parameters
-ContainerOS works out of the box with DHCP. If needed, press `e` in GRUB and append:
-- `containeros.hostname=<name>` (default: `containeros`)
-- `containeros.ip=<cidr>` (e.g. `192.168.1.50/24`)
-- `containeros.gw=<ip>` (e.g. `192.168.1.1`)
-- `containeros.dns=<ip1,ip2>` (e.g. `1.1.1.1,8.8.8.8`)
+## Kernel Boot Parameters
+ContainerOS boots directly via UEFI `EFISTUB` with `CONFIG_CMDLINE` compiled into the kernel (`build/kernel.config.fragment`) and uses DHCP by default. Optional overrides (`containeros.hostname`, `containeros.ip`, `containeros.gw`, `containeros.dns`) can be added to `CONFIG_CMDLINE` in `build/kernel.config.fragment` before building.

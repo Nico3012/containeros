@@ -67,6 +67,9 @@ func main() {
 		fatalStayAlive("network setup failed: %v", err)
 	}
 	log.Printf("[net] READY on %s -> IP=%s GW=%s DNS=%v", lease.Interface, lease.IP, lease.Gateway, lease.DNS)
+	if cfg.StaticIP == "" {
+		go network.MaintainDHCP(ctx, lease)
+	}
 
 	// 4. Best-effort SNTP time sync (important for TLS certificates)
 	if synced, err := sntp.Sync([]string{"time.cloudflare.com:123", "pool.ntp.org:123"}, 4*time.Second); err != nil {
