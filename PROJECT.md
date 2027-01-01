@@ -68,7 +68,8 @@ Die konkrete aktuelle Hardware-Spezifikation steht separat in **[TARGET_HARDWARE
 - **Explizite Versionen überall:** Jede externe Abhängigkeit (Base-Image, Kernel, C-Bibliothek, Go-Toolchain, Firmware, Pakete im Management-Container usw.) wird mit einer **fixen, expliziten Version** gepinnt — keine `latest`- oder unpinned Floating-Tags.
 - **Immer auf dem neuesten empfohlenen stabilen Stand:** Es werden ausschließlich stabile Releases genutzt (keine Alpha/Beta/RC). Bei Updates wird immer das neueste offiziell empfohlene, zueinander kompatible Gesamtkonstrukt inkl. aktueller Sicherheitsupdates gewählt, sodass kein Teil des OS über Jahre veraltet.
 - **Mit der Zeit gehen (keine Migrations-Workarounds):** Bei inkompatiblen Updates oder Technologiewechseln (z. B. neues Dateisystem) werden keine Altlast-Workarounds gebaut, um ein Neuformatieren zu vermeiden. Das OS wird sauber umgestellt und der Nutzer klar darauf hingewiesen, dass die Datenplatte neu formatiert werden muss.
-- **Drei strikt getrennte AI-Workflows (Skills):**
+- **Vier strikt getrennte AI-Workflows (Skills):**
   1. **`build-containeros-iso`** — Baut ausschließlich das Boot-Image aus den aktuell gepinnten Versionen (keine Versionssuche).
-  2. **`update-containeros-stack`** — Prüft alle Abhängigkeiten an ihren Upstream-Quellen, liest Release Notes, passt Versionen, Init-Code, `SBOM.md` und den Build-Skill an (baut das Image nicht) und teilt mit, ob die Datenplatte neu formatiert werden muss.
-  3. **`audit-containeros-architecture`** — Hinterfragt unabhängig, ob Technologien und Abhängigkeiten noch State of the Art, gepflegt und unabhängig sind — rein beratend, ändert nichts automatisch.
+  2. **`deploy-containeros-iso`** — Rollt ein bereits gebautes Boot-Image per IP-KVM & Control-Panel auf der Zielhardware aus, überwacht den Neustart und bindet die zuvor genutzte Datenplatte wieder ein.
+  3. **`update-containeros-stack`** — Prüft alle Abhängigkeiten an ihren Upstream-Quellen, liest Release Notes, passt Versionen, Init-Code, `SBOM.md` und den Build-Skill an (baut das Image nicht) und teilt mit, ob die Datenplatte neu formatiert werden muss.
+  4. **`audit-containeros-architecture`** — Hinterfragt unabhängig, ob Technologien und Abhängigkeiten noch State of the Art, gepflegt und unabhängig sind — rein beratend, ändert nichts automatisch.

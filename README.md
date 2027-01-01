@@ -17,8 +17,9 @@ A minimal, immutable, Talos-inspired Live Container Operating System built compl
 
 ## AI Skills
 1. **`build-containeros-iso`** ([.agents/skills/build-containeros-iso/SKILL.md](.agents/skills/build-containeros-iso/SKILL.md)): Builds and verifies `out/containeros.iso` strictly from the currently pinned versions in `build/versions.env` (no version lookups).
-2. **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Checks every dependency at its upstream source, reads release notes, updates pinned versions, Go init code, `SBOM.md`, and `build-containeros-iso` (does not build the ISO), and reports whether the persistent disk must be reformatted.
-3. **`audit-containeros-architecture`** ([.agents/skills/audit-containeros-architecture/SKILL.md](.agents/skills/audit-containeros-architecture/SKILL.md)): Critically audits whether all dependencies and architectural choices are still state of the art, actively maintained, and independent — advisory only, changes nothing automatically.
+2. **`deploy-containeros-iso`** ([.agents/skills/deploy-containeros-iso/SKILL.md](.agents/skills/deploy-containeros-iso/SKILL.md)): Deploys a built `out/containeros.iso` to the Lenovo M75q server via the GL.iNet IP-KVM (using a temporary local Caddy reverse proxy) and the `:8888` Control Panel, monitors the reboot, re-mounts the previously used disk, and cleans up the proxy.
+3. **`update-containeros-stack`** ([.agents/skills/update-containeros-stack/SKILL.md](.agents/skills/update-containeros-stack/SKILL.md)): Checks every dependency at its upstream source, reads release notes, updates pinned versions, Go init code, `SBOM.md`, and `build-containeros-iso` (does not build the ISO), and reports whether the persistent disk must be reformatted.
+4. **`audit-containeros-architecture`** ([.agents/skills/audit-containeros-architecture/SKILL.md](.agents/skills/audit-containeros-architecture/SKILL.md)): Critically audits whether all dependencies and architectural choices are still state of the art, actively maintained, and independent — advisory only, changes nothing automatically.
 
 ## Manual Build
 Requires Docker with BuildKit enabled.
