@@ -1,6 +1,6 @@
 # Software Bill of Materials (SBOM) — ContainerOS
 
-Stand: `2026-12-28`  
+Stand: `2027-01-01` (Upstream-Re-Check via `update-containeros-stack`: alle Pins weiterhin neueste stabile Releases; kein Versionswechsel)  
 Ziel-Artefakt: `out/containeros.iso` (`x86_64`, UEFI Direct-Boot Live ISO ohne GRUB)
 
 Diese SBOM listet **alle nicht selbst geschriebenen (Third-Party / Upstream) Komponenten** auf, die in `out/containeros.iso` enthalten sind oder zum Bau benötigt werden.  
