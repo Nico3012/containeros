@@ -32,6 +32,7 @@ server.
 | :--- | :--- |
 | **ContainerOS Control Panel** | `http://192.168.30.212:8888/` (API: `/api/status`, `/api/setup`, `/api/reboot`) |
 | **GL.iNet IP-KVM (Upstream HTTPS, self-signed/invalid cert)** | `https://192.168.40.78` |
+| **GL.iNet IP-KVM Admin Password** | `!Zq8u5EH.G` (stored plaintext in this skill so the agent can log in itself) |
 | **Local Caddy HTTP Proxy (Temporary)** | `http://localhost:8065/` → `https://192.168.40.78` (`--insecure`) |
 | **ContainerOS Web Terminal (Optional Final Check)** | `http://192.168.30.212:7681/` |
 | **ISO Artifact to Deploy** | `out/containeros.iso` |
@@ -66,8 +67,8 @@ Before touching any ISO mount or triggering a reboot, verify that **both** endpo
      - **`uptime`**: record current uptime so you can confirm the reboot succeeded later.
      - **`phase`**: note whether the server is currently `"ready"` or already in `"setup"`.
 2. **GL.iNet IP-KVM UI (`http://localhost:8065/`):**
-   - Open `http://localhost:8065/` in the **browser subagent** and verify the IP-KVM interface loads cleanly.
-   - If the IP-KVM prompts for login credentials, pause and ask the user to log in inside the browser pane, then resume the same browser subagent.
+   - Open `http://localhost:8065/` via **cua-driver** (isolated browser profile) and verify the IP-KVM interface loads cleanly.
+   - If the IP-KVM prompts for the Admin Password, log in yourself with password `!Zq8u5EH.G` (password field, then "Log In") — do **not** pause and ask the user to log in. Only pause/ask the user if the login fails.
 
 > **Abort Gate:** If either `http://192.168.30.212:8888/` or `http://localhost:8065/` cannot be loaded, **stop immediately**, execute **Step 7 (Cleanup)** to terminate the Caddy container, and report the exact failure to the user.
 
